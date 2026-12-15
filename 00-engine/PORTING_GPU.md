@@ -84,3 +84,9 @@ make iso MODEL=/path/to/Qwen3.5-0.8B-Q8_0.gguf TARGET=<your-target>
 ### AMD RDNA 3 / CDNA (`gfx1100` / `gfx942`)
 - **Boot:** Load AMD firmware blobs (`psp`, `me`, `mec`, `sdma`, `rlc`) from ESP, initialize GART/GPUVM page tables, and dispatch AQL/PM4 compute packets directly to MEC ring + SDMA for weight uploads.
 - **Telemetry:** Direct MMIO reads from SMU/THM registers for die temperature and GRBM_STATUS for the live `nvtop` HUD sparkline.
+- **Linux-static engine:** [`kernels/gfx1100/`](kernels/gfx1100/README.md) runs dense Qwen3 over raw `amdkfd`. It does not implement Qwen4 (hyper-connections, Engram, MTP).
+
+### AMD RDNA 4 (`gfx1201` — Radeon AI PRO R9700, RX 9000)
+- **Flagship path:** [`variants/portable/`](../variants/portable/README.md). Qwen4-35B-A3B UD-Q5_K_XL on the installed AMD driver (HIP/ROCm, Vulkan fallback). Windows has no `/dev/kfd`, and gfx1201 machine code is not the gfx1100 encoding.
+- **Target manifest:** [`targets/amd-rdna4.mk`](targets/amd-rdna4.mk).
+- **Bare metal:** PSP / MES / SDMA cold boot behind `gpu_ops.inc` is still open. Do not expect `BOOTX64.EFI` to bring up an RDNA4 board.

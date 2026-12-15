@@ -1,0 +1,25 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><style>
+body{margin:0;background:#090d14;color:#e6edf3;font:13px ui-monospace,monospace;padding:16px}
+h2{color:#38bdf8;margin:0 0 12px;font-size:15px}
+.card{background:#0f1520;border:1px solid #243247;border-radius:6px;padding:12px;margin-bottom:10px}
+.bar{height:10px;background:#1e293b;border-radius:4px;overflow:hidden;margin-top:6px}
+.fill{height:100%;background:linear-gradient(90deg,#38bdf8,#4ade80);transition:width .3s}
+canvas{width:100%;height:110px;background:#05080f;border:1px solid #1e293b;border-radius:4px}
+</style></head><body>
+<h2>SYSMON :: Built-in Sandbox App</h2>
+<div class="card"><div>Live Canvas Frame Rate: <b id="fps">--</b> Hz</div>
+<div class="bar"><div id="bar" class="fill" style="width:40%"></div></div></div>
+<canvas id="c" width="420" height="110"></canvas>
+<script>
+const c=document.getElementById('c'),x=c.getContext('2d');let t=0,n=0,lt=performance.now();
+function loop(now){
+  t+=0.05; n++;
+  if(now-lt>500){document.getElementById('fps').textContent=((n*1000)/(now-lt)).toFixed(1);
+    document.getElementById('bar').style.width=(45+35*Math.sin(t))+'%'; n=0; lt=now;}
+  x.fillStyle='#05080f'; x.fillRect(0,0,c.width,c.height);
+  x.strokeStyle='#38bdf8'; x.lineWidth=2; x.beginPath();
+  for(let i=0;i<c.width;i+=3){const y=55+Math.sin(i*0.04+t)*32*Math.cos(i*0.01-t*0.5); i?x.lineTo(i,y):x.moveTo(i,y);}
+  x.stroke(); requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+</script></body></html>

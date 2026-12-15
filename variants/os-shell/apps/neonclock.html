@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html>
+<head>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body {
+  background: #0a0a0f;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  height: 100vh;
+  font-family: 'Courier New', monospace;
+  overflow: hidden;
+}
+.clock {
+  font-size: 4rem;
+  font-weight: bold;
+  color: #0ff;
+  text-shadow:
+    0 0 7px #0ff,
+    0 0 10px #0ff,
+    0 0 21px #0ff,
+    0 0 42px #0ff,
+    0 0 82px #0ff;
+  letter-spacing: 0.1em;
+}
+</style>
+</head>
+<body>
+<div class="clock" id="clock"></div>
+<script>
+function updateClock() {
+  const now = new Date();
+  const h = String(now.getHours()).padStart(2, '0');
+  const m = String(now.getMinutes()).padStart(2, '0');
+  const s = String(now.getSeconds()).padStart(2, '0');
+  document.getElementById('clock').textContent = `${h}:${m}:${s}`;
+}
+updateClock();
+setInterval(updateClock, 1000);
+</script>
+</body>
+</html>

@@ -13,6 +13,7 @@ build/
 00-engine/bin/
 runs/
 models/
+variants/runtime/
 data/
 checkpoints/
 .venv/

@@ -1,0 +1,106 @@
+# Headless GPU Appliance deployment for llm.asm variants (AMD priority + NVIDIA).
+#
+# Examples:
+#   MODEL_FILE=Qwen4-35B-A3B/UD-Q5_K_XL/Qwen4-35B-A3B-UD-Q5_K_XL-00001-of-00002.gguf \
+#     docker compose -f variants/appliance/docker-compose.yml --profile amd-rocm up -d
+#
+#   docker compose -f variants/appliance/docker-compose.yml --profile amd-vulkan up -d
+#   docker compose -f variants/appliance/docker-compose.yml --profile nvidia-cuda up -d
+
+x-common-args: &common-args
+  - "--model"
+  - "/models/${MODEL_FILE:-Qwen4-35B-A3B/UD-Q5_K_XL/Qwen4-35B-A3B-UD-Q5_K_XL-00001-of-00002.gguf}"
+  - "--host"
+  - "0.0.0.0"
+  - "--port"
+  - "8080"
+  - "-ngl"
+  - "999"
+  - "-c"
+  - "${CTX_SIZE:-8192}"
+  - "-fa"
+  - "on"
+  - "--jinja"
+  - "--load-mode"
+  - "mmap"
+  - "--lazy-mode"
+  - "${LAZY_MODE:-on}"
+  - "-ot"
+  - "per_layer_token_embd=CPU"
+  - "--spec-type"
+  - "draft-mtp"
+  - "--spec-draft-n-max"
+  - "${MTP_DEPTH:-2}"
+
+services:
+  llm-amd-rocm:
+    image: ghcr.io/ggml-org/llama.cpp:server-rocm
+    profiles: ["amd-rocm"]
+    restart: unless-stopped
+    devices:
+      - "/dev/kfd:/dev/kfd"
+      - "/dev/dri:/dev/dri"
+    group_add:
+      - video
+    environment:
+      LLAMA_ARG_DEVICE: ROCm0
+    ports:
+      - "${API_PORT:-8080}:8080"
+    volumes:
+      - "../../models:/models:ro"
+    command: *common-args
+
+  llm-amd-vulkan:
+    image: ghcr.io/ggml-org/llama.cpp:server-vulkan
+    profiles: ["amd-vulkan"]
+    restart: unless-stopped
+    devices:
+      - "/dev/dri:/dev/dri"
+    group_add:
+      - video
+    environment:
+      LLAMA_ARG_DEVICE: Vulkan0
+    ports:
+      - "${API_PORT:-8080}:8080"
+    volumes:
+      - "../../models:/models:ro"
+    command: *common-args
+
+  llm-nvidia-cuda:
+    image: ghcr.io/ggml-org/llama.cpp:server-cuda
+    profiles: ["nvidia-cuda"]
+    restart: unless-stopped
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    environment:
+      LLAMA_ARG_DEVICE: CUDA0
+    ports:
+      - "${API_PORT:-8080}:8080"
+    volumes:
+      - "../../models:/models:ro"
+    command: *common-args
+
+  llm-asm-os-ui:
+    image: python:3.12-slim
+    profiles: ["amd-rocm", "amd-vulkan", "nvidia-cuda", "os-ui"]
+    restart: unless-stopped
+    network_mode: host
+    volumes:
+      - "../../variants:/app/variants"
+    working_dir: /app
+    command:
+      - "python3"
+      - "/app/variants/os-shell/llm_asm_os.py"
+      - "--backend"
+      - "http://127.0.0.1:${API_PORT:-8080}"
+      - "--host"
+      - "0.0.0.0"
+      - "--port"
+      - "${OS_PORT:-8088}"
+      - "--backend-label"
+      - "appliance-gpu"

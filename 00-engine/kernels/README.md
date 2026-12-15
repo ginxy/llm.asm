@@ -9,6 +9,7 @@ All hand-assembled GPU machine-code backends live here, organized by target GPU 
 | `sm37/` | NVIDIA Kepler GK210 (Tesla K80) | `k_smoke` only, for now ([`sm37/README.md`](sm37/README.md)) | **In progress** (no driver path yet; nothing has run on a K80) |
 | `sm89/` | NVIDIA Ada Lovelace (`RTX 4070`–`4090`, `L40S`) | — | **Help Wanted** (encoding base already in `tools/sass-toolchain/`) |
 | `sm120/` | NVIDIA Blackwell (`RTX 5080`–`5090`) | — | **Help Wanted** |
-| `rdna3/` | AMD RDNA 3 (`RX 7900 XTX` / `gfx1100`) | — | **Help Wanted** |
+| `gfx1100/` | AMD RDNA 3 (`RX 7900 XTX`) | dense Qwen3 over `amdkfd` | **Linux-static** |
+| `gfx1201/` | AMD RDNA 4 (`Radeon AI PRO R9700`) | Qwen4 via [`variants/portable`](../../variants/portable/README.md) | **Windows host** |
 
 See [`../PORTING_GPU.md`](../PORTING_GPU.md) for how to contribute a new ISA kernel pack.
