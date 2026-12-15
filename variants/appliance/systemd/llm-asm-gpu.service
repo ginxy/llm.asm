@@ -8,7 +8,9 @@ Type=simple
 User=__USER__
 WorkingDirectory=__REPO__
 ExecStart=__REPO__/variants/portable/deploy.sh --variant __VARIANT__ --listen 0.0.0.0 --port __PORT__ --with-os-ui --os-port __OS_PORT__
-Restart=always
+# on-failure: a crashed server is started again. Exit 0 means a server is
+# already running, and must not be restarted in a loop.
+Restart=on-failure
 RestartSec=5
 
 [Install]

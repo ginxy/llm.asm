@@ -2,7 +2,7 @@
 
 Upstream [`alesha-pro/llm.asm`](../README.md) boots bare-metal UEFI Ring-0 assembly strictly on **NVIDIA Ampere/Ada (`sm86`/`sm89`)**, and includes Linux-static `/dev/kfd` dense Qwen3 engines for **AMD RDNA2/RDNA3 (`gfx1032`/`gfx1100`)**.
 
-This `variants/` suite evolves `llm.asm` into a clean, easy-to-deploy, high-performance system that runs **`Qwen4-35B-A3B`** (the floor; a larger flagship can be passed explicitly) on **AMD GPUs (priority — including RDNA 4 `gfx1201` Radeon AI PRO R9700)**, **NVIDIA GPUs**, **headless Linux appliances**, and **Raspberry Pi / small devices**.
+This `variants/` suite evolves `llm.asm` into a clean, easy-to-deploy, high-performance system that runs **`Qwen4-35B-A3B`** on **AMD GPUs (priority — including RDNA 4 `gfx1201` Radeon AI PRO R9700)**, **NVIDIA GPUs**, **headless Linux appliances**, and **Raspberry Pi / small devices**. A larger file is accepted only when the whole shard set fits in VRAM plus RAM, minus 8 GiB. The stronger Dec 2026 weights do not.
 
 ---
 
@@ -18,9 +18,11 @@ This `variants/` suite evolves `llm.asm` into a clean, easy-to-deploy, high-perf
 
 ---
 
-## Model & Performance Guidance ("Qwen4 Floor -> Frontier Quality")
+## Model & Performance Guidance ("Qwen4 Floor -> Stronger & Larger Models")
 
-- **Default Flagship (`Qwen4-35B-A3B` `UD-Q5_K_XL`):** Keeps all routed experts, attention, DeltaNet, and MTP head on a 32 GB GPU while placing the ~11 GiB `per_layer_token_embd` (Engram/PLE) table in system RAM (`-ot per_layer_token_embd=CPU`).
-- **Smaller AMD/NVIDIA GPUs (8–24 GB VRAM):** Use `python variants/portable/fetch_model.py --preset qwen4-24gb` (or `qwen4-16gb`); `deploy.ps1`/`deploy.sh` automatically enable `--n-cpu-moe` when VRAM < 22 GiB so cheap AMD cards run cleanly without OOM.
-- **Maximizing Intelligence:** Use `/effort high` or `/effort xhigh` for deep Qwen4 native reasoning. A newer, larger flagship can be launched with `-Model <path>`. Auto-discover will not select Qwen3 or anything smaller.
-- **Honest Capability Note:** No single 32 GB GPU local model matches cloud frontier models like Gemini 4 Neon across every benchmark, but `Qwen4-35B-A3B` `UD-Q5_K_XL` with `draft-mtp` + `reasoning_effort=high/xhigh` + live tool execution delivers the highest intelligence-per-second available locally on a 32 GB AMD card (see [`variants/portable/BENCHMARKS.md`](portable/BENCHMARKS.md)).
+- **Full Multi-Model Guide:** [`MODELS.md`](MODELS.md) · **Bare-Metal & Linux-Static Guide:** [`BAREMETAL.md`](BAREMETAL.md) · **Full Test Report:** [`../TEST_REPORT.md`](../TEST_REPORT.md) / [`../TEST_REPORT.pdf`](../TEST_REPORT.pdf).
+- **Default All-VRAM Speed King (`Qwen4-35B-A3B` `UD-Q5_K_XL`):** `127–140.5 tok/s` warm MTP decode on R9700 (`2,919 tok/s` 4K prefill via local `0da2b84` Vulkan build).
+- **Stronger Hybrid Flagships (32 GB VRAM + 96 GB RAM):** `Qwen3.8-Flash-Next` (`176.9B / 6B` active, AA ~28 vs ~25, BenchLM 59.7 vs 57.7 — verified live at **`13.1 tok/s`** via auto `--n-cpu-moe 24`) and `GLM-5.3-Flash` (`320.8B / 18B`, DeepSWE `63.4`, MIT).
+- **Larger Model 100% Inside Qwen4's VRAM:** `NVIDIA-Nemotron-3.5-Bolt-74B-A9B` (`UD-Q2_K_XL`, `26.78 GiB`, 74B/9B active — verified live at **`68.66 tok/s`** bench / **`54.61 tok/s`** live streaming).
+- **Smaller AMD/NVIDIA GPUs (8–24 GB VRAM):** Use `python variants/portable/fetch_model.py --preset qwen4-24gb` (or `qwen4-16gb`); `deploy.ps1`/`deploy.sh` automatically compute hybrid VRAM+RAM offload.
+- **Multi-Node Cluster Titans (>120 GiB):** `MiniMax-M3` (AA `44.4`, `125.6 GiB`), `DeepSeek-V4.1-Flash` (AA `32`, `279.8 GiB`), and `Kimi-K3.1-Pro` (AA `46.6`) require 2+ nodes via [`variants/rpi-appliance/`](rpi-appliance/README.md) Mode 3B (`ggml-rpc`) and are downloadable with `fetch_model.py --force`.

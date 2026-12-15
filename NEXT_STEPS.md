@@ -80,19 +80,22 @@ See [`variants/README.md`](variants/README.md) for the full variant selector mat
 
 ---
 
-## 4. Model Upgrades (Beyond the Qwen4-35B-A3B Floor)
+## 4. Switch Between Installed Models & Expand Further (`variants/MODELS.md`)
 
-- `variants/portable/resolve_model.py` enforces **Qwen4** as the automatic floor and selects the best quant for your GPU VRAM (`32 GB -> UD-Q5_K_XL`, `24 GB -> UD-IQ4_XS`, `16 GB -> UD-Q3_K_XL` + automatic `-ncmoe` hybrid CPU+GPU offload).
-- Download presets for other machines:
+Three models are already downloaded and verified live on your R9700 + 96 GB RAM:
+- **`Qwen4-35B-A3B` (`UD-Q5_K_XL`, 40.2 GiB, 100% GPU active weights, `127–140.5 tok/s` warm MTP):**
   ```powershell
-  python variants/portable/fetch_model.py --list
-  python variants/portable/fetch_model.py --preset qwen4-24gb
-  python variants/portable/fetch_model.py --preset qwen4-16gb
+  .\variants\portable\deploy.ps1 -WithOsUi
   ```
-- Drop any newer/larger flagship GGUF into `models/` and pass it explicitly:
+- **`NVIDIA-Nemotron-3.5-Bolt-74B-A9B` (`UD-Q2_K_XL`, 26.8 GiB, 74B fitting 100% in 32 GB VRAM, `68.7` bench / `54.6 tok/s` live):**
   ```powershell
-  .\variants\portable\deploy.ps1 -Model models\<YourNewModel>\<first-shard>.gguf -WithOsUi
+  .\variants\portable\deploy.ps1 -Model models\NVIDIA-Nemotron-3.5-Bolt-74B-A9B\NVIDIA-Nemotron-3.5-Bolt-74B-A9B-UD-Q2_K_XL.gguf -WithOsUi
   ```
+- **`Qwen3.8-Flash-Next` (`UD-Q2_K_XL`, 74.1 GiB, 176.9B/6B active, STRONGER AA ~28 vs 25, hybrid `13.1 tok/s` live):**
+  ```powershell
+  .\variants\portable\deploy.ps1 -Model models\Qwen3.8-Flash-Next\UD-Q2_K_XL\Qwen3.8-Flash-Next-UD-Q2_K_XL-00001-of-00004.gguf -WithOsUi
+  ```
+- See [`variants/MODELS.md`](variants/MODELS.md) for `GLM-5.3-Flash` (`320B`), `Qwen3.5-122B-A10B`, `Qwen3.8-27B`, `Gemma-4-31B`, and multi-node cluster titans (`MiniMax-M3`, `DeepSeek-V4.1-Flash`). See [`variants/BAREMETAL.md`](variants/BAREMETAL.md) for creating a dedicated headless Linux, Linux-static assembly, or bare-metal UEFI machine, and [`TEST_REPORT.md`](TEST_REPORT.md) / [`TEST_REPORT.pdf`](TEST_REPORT.pdf) for the full test report.
 
 ---
 

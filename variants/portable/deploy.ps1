@@ -12,6 +12,7 @@ param(
     [ValidateSet('auto', 'amd-rocm', 'amd-vulkan', 'nvidia-cuda', 'vulkan', 'cpu')]
     [string]$Variant = 'auto',
     [string]$Model = '',
+    [string]$Preset = '',
     [string]$Listen = '127.0.0.1',
     [int]$Port = 8080,
     [int]$Context = 8192,
@@ -21,10 +22,14 @@ param(
     [ValidateSet('auto', 'on', 'off')]
     [string]$LazyMode = 'on',
     [int]$NCpuMoe = -1,
+    [int]$FitMargin = 1024,
+    [int]$MoeCacheMib = 0,
     [string]$ApiKey = '',
     [switch]$Bench,
     [switch]$WithOsUi,
-    [int]$OsPort = 8088
+    [switch]$Replace,
+    [int]$OsPort = 8088,
+    [switch]$PrintPython
 )
 
 $ErrorActionPreference = 'Stop'
@@ -41,8 +46,56 @@ $Releases = @{
     'nvidia-cudart' = "https://github.com/ggml-org/llama.cpp/releases/download/$ReleaseTag/cudart-llama-bin-win-cuda-13.5-x64.zip"
 }
 
+function Resolve-Python {
+    $cmd = Get-Command python -ErrorAction SilentlyContinue
+    if ($cmd -and $cmd.Source -and $cmd.Source -notmatch 'WindowsApps') { return $cmd.Source }
+    $root = Join-Path $env:LOCALAPPDATA 'Programs\Python'
+    if (Test-Path $root) {
+        $found = Get-ChildItem $root -Recurse -Filter python.exe -ErrorAction SilentlyContinue |
+            Where-Object { $_.FullName -match '\\Python\d+\\python.exe$' } |
+            Sort-Object FullName -Descending |
+            Select-Object -First 1
+        if ($found) { return $found.FullName }
+    }
+    $py = Get-Command py -ErrorAction SilentlyContinue
+    if ($py -and $py.Source -and $py.Source -notmatch 'WindowsApps') { return $py.Source }
+    throw 'python.exe not found. Install Python 3 or add it to PATH.'
+}
+
+$script:PythonExe = Resolve-Python
+if ($PrintPython) {
+    Write-Output $script:PythonExe
+    exit 0
+}
+
+if ($Preset -and -not $Model) {
+    $fetch = Join-Path $PSScriptRoot 'fetch_model.py'
+    $prev = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    $located = & $script:PythonExe $fetch --locate-preset $Preset 2>&1
+    $locateCode = $LASTEXITCODE
+    $ErrorActionPreference = $prev
+    if ($locateCode -eq 3) {
+        $already = @(Get-CimInstance Win32_Process -Filter "Name='python.exe'" -ErrorAction SilentlyContinue |
+            Where-Object { $_.CommandLine -match ('fetch_model\.py' ) -and $_.CommandLine -match ('--preset\s+' + [regex]::Escape($Preset) + '(\s|$)') })
+        if ($already.Count -gt 0) {
+            Write-Host "[fetch] preset $Preset is already downloading (pid $($already[0].ProcessId)). The running server was left in place."
+            exit 3
+        }
+        Write-Host "[fetch] preset $Preset"
+        & $script:PythonExe -m pip install -q -U huggingface_hub hf_xet
+        & $script:PythonExe $fetch --preset $Preset
+        if ($LASTEXITCODE -ne 0) { throw "Preset $Preset did not download" }
+        $located = & $script:PythonExe $fetch --locate-preset $Preset
+        if ($LASTEXITCODE -ne 0) { throw "Preset $Preset downloaded but no GGUF shard was found" }
+    } elseif ($locateCode -ne 0) {
+        throw (($located | Out-String).Trim())
+    }
+    $Model = (($located | Out-String).Trim())
+}
+
 function Get-HardwareInfo {
-    $raw = & python (Join-Path $PSScriptRoot 'probe_gpu.py') --json
+    $raw = & $script:PythonExe (Join-Path $PSScriptRoot 'probe_gpu.py') --json
     if ($LASTEXITCODE -ne 0) {
         return [pscustomobject]@{
             primary_vendor = 'cpu'
@@ -92,11 +145,11 @@ function Test-BackendDevices([string]$Folder, [string]$Pattern) {
     }
 }
 
-function Resolve-ModelFile([string]$ExplicitModel, [int]$VramMib) {
+function Resolve-ModelFile([string]$ExplicitModel, [int]$VramMib, [int]$RamMib) {
     $py = Join-Path $PSScriptRoot 'resolve_model.py'
     $prev = $ErrorActionPreference
     $ErrorActionPreference = 'Continue'
-    $out = & python $py --root $Root --vram-mib $VramMib --model $ExplicitModel 2>&1
+    $out = & $script:PythonExe $py --root $Root --vram-mib $VramMib --ram-mib $RamMib --model $ExplicitModel 2>&1
     $code = $LASTEXITCODE
     $ErrorActionPreference = $prev
     if ($code -eq 3) { return $null }
@@ -107,8 +160,19 @@ function Resolve-ModelFile([string]$ExplicitModel, [int]$VramMib) {
 
 $running = @(Get-CimInstance Win32_Process -Filter "Name='llama-server.exe'" -ErrorAction SilentlyContinue)
 if ($running.Count -gt 0) {
-    Write-Host "[stop] llama-server is already using the GPU ($($running.Count) process). Stop it before another deploy or bench; a second copy collapses decode."
-    exit 0
+    if ($Replace -and $Model) {
+        Write-Host "[replace] stopping llama-server so $Model can load"
+        foreach ($proc in $running) { Stop-Process -Id $proc.ProcessId -Force -ErrorAction SilentlyContinue }
+        $deadline = (Get-Date).AddSeconds(30)
+        do {
+            Start-Sleep -Seconds 1
+            $running = @(Get-CimInstance Win32_Process -Filter "Name='llama-server.exe'" -ErrorAction SilentlyContinue)
+        } while ($running.Count -gt 0 -and (Get-Date) -lt $deadline)
+        if ($running.Count -gt 0) { throw "llama-server did not exit" }
+    } else {
+        Write-Host "[stop] llama-server is already using the GPU ($($running.Count) process). Stop it before another deploy or bench; a second copy collapses decode."
+        exit 0
+    }
 }
 
 $hw = Get-HardwareInfo
@@ -172,33 +236,43 @@ switch ($selected) {
 $server = Join-Path $folder 'llama-server.exe'
 $benchExe = Join-Path $folder 'llama-bench.exe'
 $vramMib = [int]$hw.primary_vram_mib
-$shard = Resolve-ModelFile $Model $vramMib
+$ramMib = [int]$hw.ram_total_mib
+$shard = Resolve-ModelFile $Model $vramMib $ramMib
 if (-not $shard) {
     $preset = 'qwen4-32gb'
     if ($vramMib -gt 0 -and $vramMib -lt 18000) { $preset = 'qwen4-16gb' }
     elseif ($vramMib -gt 0 -and $vramMib -lt 28000) { $preset = 'qwen4-24gb' }
     Write-Host "[fetch] no weights yet; downloading preset $preset"
-    python -m pip install -q -U huggingface_hub hf_xet
-    python (Join-Path $PSScriptRoot 'fetch_model.py') --preset $preset
-    $shard = Resolve-ModelFile '' $vramMib
+    & $script:PythonExe -m pip install -q -U huggingface_hub hf_xet
+    & $script:PythonExe (Join-Path $PSScriptRoot 'fetch_model.py') --preset $preset
+    $shard = Resolve-ModelFile '' $vramMib $ramMib
 }
 if (-not $shard) { throw "Qwen4 weights did not land under $Root\models" }
 
-$isQwen4 = ($shard.Name -match 'Qwen4') -or ($shard.DirectoryName -match 'Qwen4')
-$ngl = if ($selected -eq 'cpu') { 0 } else { 999 }
+$inspectRaw = & $script:PythonExe (Join-Path $PSScriptRoot 'resolve_model.py') --root $Root --vram-mib $vramMib --ram-mib $ramMib --model $shard.FullName --inspect
+if ($LASTEXITCODE -ne 0) { throw "Failed to inspect GGUF metadata for $($shard.FullName)" }
+$meta = $inspectRaw | ConvertFrom-Json
+$hasPle = [bool]$meta.has_ple
+$hasMtp = [bool]$meta.has_mtp
+$isMoe = [bool]$meta.is_moe
+$fitsVramOnly = [bool]$meta.fits_vram_only
 
-# Auto-compute MoE CPU offload for smaller-VRAM GPUs (8-24 GB) when running Qwen4-35B-A3B
-$effectiveNCpuMoe = $NCpuMoe
-if ($effectiveNCpuMoe -lt 0) {
-    if ($isQwen4 -and $selected -ne 'cpu' -and $vramMib -gt 0 -and $vramMib -lt 22000) {
-        if ($vramMib -ge 15000) { $effectiveNCpuMoe = 16 }
-        elseif ($vramMib -ge 11000) { $effectiveNCpuMoe = 24 }
-        else { $effectiveNCpuMoe = 32 }
-        Write-Host "[vram-plan] VRAM=${vramMib} MiB < 22 GiB -> enabling -ncmoe $effectiveNCpuMoe for hybrid GPU+CPU MoE"
-    } else {
-        $effectiveNCpuMoe = 0
-    }
+$blockCount = [int]$meta.block_count
+$estGpuGib = [double]$meta.est_gpu_gib
+$vramGib = if ($vramMib -gt 0) { $vramMib / 1024.0 } else { 32.0 }
+
+# llama.cpp's -fit on aborts if -ot (tensor_buft_overrides) is also set.
+# So when has_ple=True AND the active core exceeds VRAM, compute --n-cpu-moe directly.
+$effectiveNCpuMoe = if ($NCpuMoe -ge 0) { $NCpuMoe } else { 0 }
+$useAutoFit = ($selected -ne 'cpu') -and (-not $fitsVramOnly) -and ($NCpuMoe -lt 0) -and (-not $hasPle)
+if (($selected -ne 'cpu') -and (-not $fitsVramOnly) -and ($NCpuMoe -lt 0) -and $hasPle -and $isMoe) {
+    $layers = if ($blockCount -gt 0) { $blockCount } else { 48 }
+    $usableVramGib = [Math]::Max(4.0, $vramGib - 5.0)
+    $gpuRatio = [Math]::Min(0.95, [Math]::Max(0.1, $usableVramGib / [Math]::Max($estGpuGib, 1.0)))
+    $effectiveNCpuMoe = [int][Math]::Ceiling($layers * (1.0 - $gpuRatio))
+    Write-Host "[vram-plan] has_ple=True + est_gpu=${estGpuGib}GiB > VRAM=${vramMib}MiB -> auto --n-cpu-moe $effectiveNCpuMoe / $layers layers"
 }
+$ngl = if ($selected -eq 'cpu') { '0' } elseif ($useAutoFit) { 'auto' } else { '999' }
 
 $device = switch ($selected) {
     'amd-rocm'    { 'ROCm0' }
@@ -208,23 +282,28 @@ $device = switch ($selected) {
 }
 Write-Host "[variant]  $selected ($folder) device $device"
 Write-Host "[model]    $($shard.FullName)"
+Write-Host "[inspect]  arch=$($meta.arch) size=$($meta.total_gib)GiB est_gpu=$($meta.est_gpu_gib)GiB ple=$hasPle mtp=$hasMtp moe=$isMoe fits_vram=$fitsVramOnly auto_fit=$useAutoFit"
 
 if ($Bench) {
     if (-not (Test-Path $benchExe)) { Write-Host "llama-bench.exe not found in $folder"; exit 2 }
     $benchArgs = @(
         '-m', $shard.FullName,
-        '-ngl', "$ngl",
         '-fa', 'on',
         '-p', '512',
         '-n', '128',
-        '-r', '3',
+        '-r', '2',
         '-lm', 'mmap',
         '-lzm', $LazyMode,
         '-ctk', $KvQuant,
         '-ctv', $KvQuant,
         '--device', $device
     )
-    if ($isQwen4) {
+    if ($useAutoFit) {
+        $benchArgs += @('-fitt', "$FitMargin")
+    } else {
+        $benchArgs += @('-ngl', "$ngl")
+    }
+    if ($hasPle) {
         $benchArgs += @('-ot', 'per_layer_token_embd=CPU')
     }
     if ($effectiveNCpuMoe -gt 0) {
@@ -267,14 +346,20 @@ $serverArgs = @(
     '--device', $device
 )
 
-if ($isQwen4) {
+if ($useAutoFit) {
+    $serverArgs += @('-fit', 'on', '-fitt', "$FitMargin")
+}
+if ($hasPle) {
     $serverArgs += @('-ot', 'per_layer_token_embd=CPU')
-    if ($MtpDepth -gt 0) {
-        $serverArgs += @('--spec-type', 'draft-mtp', '--spec-draft-n-max', "$MtpDepth")
-    }
+}
+if ($hasMtp -and $MtpDepth -gt 0) {
+    $serverArgs += @('--spec-type', 'draft-mtp', '--spec-draft-n-max', "$MtpDepth")
 }
 if ($effectiveNCpuMoe -gt 0) {
     $serverArgs += @('--n-cpu-moe', "$effectiveNCpuMoe")
+}
+if ($MoeCacheMib -gt 0) {
+    $serverArgs += @('--moe-cache-mib', "$MoeCacheMib")
 }
 if ($ApiKey) {
     $serverArgs += @('--api-key', $ApiKey)
@@ -288,7 +373,7 @@ if ($WithOsUi) {
         $osArgs = @($osScript, '--backend', "http://${backendHost}:${Port}", '--host', $Listen, '--port', "$OsPort", '--backend-label', $selected)
         if ($ApiKey) { $osArgs += @('--api-key', $ApiKey) }
         Write-Host "[os-shell] starting llm.asm split-pane OS UI on http://${backendHost}:${OsPort}"
-        $osProc = Start-Process -FilePath 'python' -ArgumentList $osArgs -PassThru -NoNewWindow
+        $osProc = Start-Process -FilePath $script:PythonExe -ArgumentList $osArgs -PassThru -NoNewWindow
     } else {
         Write-Warning "OS shell script not found at $osScript"
     }

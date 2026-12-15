@@ -14,6 +14,7 @@ mkdir -p "$RUNTIME"
 
 VARIANT="auto"
 MODEL=""
+PRESET=""
 LISTEN="127.0.0.1"
 PORT="8080"
 CONTEXT="8192"
@@ -24,6 +25,7 @@ N_CPU_MOE="-1"
 API_KEY=""
 BENCH="0"
 WITH_OS_UI="0"
+REPLACE="0"
 OS_PORT="8088"
 RELEASE_TAG="b13302"
 
@@ -31,6 +33,7 @@ while [[ $# -gt 0 ]]; do
     case "$1" in
         --variant) VARIANT="$2"; shift 2 ;;
         --model) MODEL="$2"; shift 2 ;;
+        --preset) PRESET="$2"; shift 2 ;;
         --listen) LISTEN="$2"; shift 2 ;;
         --port) PORT="$2"; shift 2 ;;
         --context) CONTEXT="$2"; shift 2 ;;
@@ -41,19 +44,58 @@ while [[ $# -gt 0 ]]; do
         --api-key) API_KEY="$2"; shift 2 ;;
         --bench) BENCH="1"; shift ;;
         --with-os-ui) WITH_OS_UI="1"; shift ;;
+        --replace) REPLACE="1"; shift ;;
         --os-port) OS_PORT="$2"; shift 2 ;;
         -h|--help)
-            echo "Usage: $0 [--variant auto|amd-rocm|amd-vulkan|nvidia-cuda|vulkan|cpu] [--model PATH] [--listen IP] [--port PORT] [--context N] [--kv-quant f16|q8_0|q4_0] [--mtp-depth N] [--lazy-mode auto|on|off] [--n-cpu-moe N] [--api-key KEY] [--bench] [--with-os-ui]"
+            echo "Usage: $0 [--variant auto|amd-rocm|amd-vulkan|nvidia-cuda|vulkan|cpu] [--model PATH] [--preset NAME] [--replace] [--listen IP] [--port PORT] [--context N] [--kv-quant f16|q8_0|q4_0] [--mtp-depth N] [--lazy-mode auto|on|off] [--n-cpu-moe N] [--api-key KEY] [--bench] [--with-os-ui]"
             exit 0
             ;;
         *) echo "Unknown option: $1" >&2; exit 2 ;;
     esac
 done
 
+if [[ -n "$PRESET" && -z "$MODEL" ]]; then
+    set +e
+    MODEL="$(python3 "$ROOT/variants/portable/fetch_model.py" --locate-preset "$PRESET")"
+    LOCATE_RC=$?
+    set -e
+    if [[ "$LOCATE_RC" -eq 3 ]]; then
+        if pgrep -f "fetch_model.py --preset ${PRESET}( |$)" >/dev/null 2>&1; then
+            echo "[fetch] preset $PRESET is already downloading. The running server was left in place." >&2
+            exit 3
+        fi
+        echo "[fetch] preset $PRESET"
+        python3 -m pip install -q -U huggingface_hub hf_xet
+        python3 "$ROOT/variants/portable/fetch_model.py" --preset "$PRESET"
+        MODEL="$(python3 "$ROOT/variants/portable/fetch_model.py" --locate-preset "$PRESET")"
+    elif [[ "$LOCATE_RC" -ne 0 ]]; then
+        exit "$LOCATE_RC"
+    fi
+fi
+
+if command -v pgrep >/dev/null 2>&1 && pgrep -x llama-server >/dev/null 2>&1; then
+    if [[ "$REPLACE" == "1" && -n "$MODEL" ]]; then
+        echo "[replace] stopping llama-server so $MODEL can load" >&2
+        pkill -x llama-server || true
+        for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30; do
+            pgrep -x llama-server >/dev/null 2>&1 || break
+            sleep 1
+        done
+        if pgrep -x llama-server >/dev/null 2>&1; then
+            echo "llama-server did not exit" >&2
+            exit 1
+        fi
+    else
+        echo "[stop] llama-server is already using the GPU. Stop it before another deploy or bench; a second copy collapses decode." >&2
+        exit 0
+    fi
+fi
+
 PROBE_JSON="$(python3 "$ROOT/variants/portable/probe_gpu.py" --json 2>/dev/null || echo '{"primary_vendor":"cpu","primary_name":"CPU","primary_vram_mib":0,"recommended_variant":"vulkan"}')"
 PRIMARY_VENDOR="$(python3 -c 'import json,sys; print(json.loads(sys.argv[1]).get("primary_vendor","cpu"))' "$PROBE_JSON")"
 PRIMARY_NAME="$(python3 -c 'import json,sys; print(json.loads(sys.argv[1]).get("primary_name","CPU"))' "$PROBE_JSON")"
 VRAM_MIB="$(python3 -c 'import json,sys; print(json.loads(sys.argv[1]).get("primary_vram_mib",0))' "$PROBE_JSON")"
+RAM_MIB="$(python3 -c 'import json,sys; print(json.loads(sys.argv[1]).get("ram_total_mib",0))' "$PROBE_JSON")"
 RECOMMENDED="$(python3 -c 'import json,sys; print(json.loads(sys.argv[1]).get("recommended_variant","vulkan"))' "$PROBE_JSON")"
 
 echo "[hardware] ${PRIMARY_VENDOR^^}: $PRIMARY_NAME | VRAM: ${VRAM_MIB} MiB"
@@ -70,11 +112,6 @@ if [[ "$ARCH" == "aarch64" || "$ARCH" == "arm64" || "$ARCH" == "armv7l" ]]; then
         exec python3 "$ROOT/variants/os-shell/llm_asm_os.py" \
             --backend "http://${LLM_ASM_HOST}:${PORT}" --host 0.0.0.0 --port "${OS_PORT}" --backend-label "remote"
     fi
-fi
-
-if command -v pgrep >/dev/null 2>&1 && pgrep -x llama-server >/dev/null 2>&1; then
-    echo "[stop] llama-server is already using the GPU. Stop it before another deploy or bench; a second copy collapses decode." >&2
-    exit 0
 fi
 
 if [[ "$VARIANT" == "auto" ]]; then
@@ -159,7 +196,7 @@ else
 fi
 
 set +e
-MODEL="$(python3 "$ROOT/variants/portable/resolve_model.py" --root "$ROOT" --vram-mib "${VRAM_MIB:-0}" --model "$MODEL")"
+MODEL="$(python3 "$ROOT/variants/portable/resolve_model.py" --root "$ROOT" --vram-mib "${VRAM_MIB:-0}" --ram-mib "${RAM_MIB:-0}" --model "$MODEL")"
 RESOLVE_RC=$?
 set -e
 if [[ "$RESOLVE_RC" -eq 3 ]]; then
@@ -169,7 +206,7 @@ if [[ "$RESOLVE_RC" -eq 3 ]]; then
     echo "[fetch] no weights yet; downloading preset $PRESET"
     python3 -m pip install -q -U huggingface_hub hf_xet
     python3 "$ROOT/variants/portable/fetch_model.py" --preset "$PRESET"
-    MODEL="$(python3 "$ROOT/variants/portable/resolve_model.py" --root "$ROOT" --vram-mib "${VRAM_MIB:-0}")" || true
+    MODEL="$(python3 "$ROOT/variants/portable/resolve_model.py" --root "$ROOT" --vram-mib "${VRAM_MIB:-0}" --ram-mib "${RAM_MIB:-0}")" || true
 elif [[ "$RESOLVE_RC" -ne 0 ]]; then
     exit "$RESOLVE_RC"
 fi
@@ -178,21 +215,33 @@ if [[ -z "$MODEL" || ! -f "$MODEL" ]]; then
     exit 2
 fi
 
-IS_QWEN4="0"
-[[ "$MODEL" == *Qwen4* || "$MODEL" == *qwen4* ]] && IS_QWEN4="1"
-NGL="999"
-[[ "$VARIANT" == "cpu" ]] && NGL="0"
+INSPECT_JSON="$(python3 "$ROOT/variants/portable/resolve_model.py" --root "$ROOT" --vram-mib "${VRAM_MIB:-0}" --ram-mib "${RAM_MIB:-0}" --model "$MODEL" --inspect)"
+MODEL_ARCH="$(python3 -c 'import json,sys; print(json.loads(sys.argv[1]).get("arch","unknown"))' "$INSPECT_JSON")"
+HAS_PLE="$(python3 -c 'import json,sys; print("1" if json.loads(sys.argv[1]).get("has_ple") else "0")' "$INSPECT_JSON")"
+HAS_MTP="$(python3 -c 'import json,sys; print("1" if json.loads(sys.argv[1]).get("has_mtp") else "0")' "$INSPECT_JSON")"
+FITS_VRAM="$(python3 -c 'import json,sys; print("1" if json.loads(sys.argv[1]).get("fits_vram_only") else "0")' "$INSPECT_JSON")"
+TOTAL_GIB="$(python3 -c 'import json,sys; print(json.loads(sys.argv[1]).get("total_gib",0))' "$INSPECT_JSON")"
 
-if [[ "$N_CPU_MOE" -lt 0 ]]; then
-    if [[ "$IS_QWEN4" == "1" && "$VARIANT" != "cpu" && "$VRAM_MIB" -gt 0 && "$VRAM_MIB" -lt 22000 ]]; then
-        if [[ "$VRAM_MIB" -ge 15000 ]]; then N_CPU_MOE="16"
-        elif [[ "$VRAM_MIB" -ge 11000 ]]; then N_CPU_MOE="24"
-        else N_CPU_MOE="32"; fi
-        echo "[vram-plan] VRAM=${VRAM_MIB} MiB < 22 GiB -> enabling --n-cpu-moe $N_CPU_MOE"
+BLOCK_COUNT="$(python3 -c 'import json,sys; print(json.loads(sys.argv[1]).get("block_count",48))' "$INSPECT_JSON")"
+EST_GPU_GIB="$(python3 -c 'import json,sys; print(json.loads(sys.argv[1]).get("est_gpu_gib",0))' "$INSPECT_JSON")"
+IS_MOE="$(python3 -c 'import json,sys; print("1" if json.loads(sys.argv[1]).get("is_moe") else "0")' "$INSPECT_JSON")"
+
+USE_AUTO_FIT="0"
+if [[ "$VARIANT" != "cpu" && "$FITS_VRAM" == "0" && "$N_CPU_MOE" -lt 0 ]]; then
+    if [[ "$HAS_PLE" == "1" && "$IS_MOE" == "1" ]]; then
+        N_CPU_MOE="$(python3 -c "import math; v=max(4.0,(${VRAM_MIB:-32768}/1024.0)-5.0); r=min(0.95,max(0.1,v/max(${EST_GPU_GIB:-48},1.0))); print(math.ceil(${BLOCK_COUNT:-48}*(1.0-r)))")"
+        echo "[vram-plan] has_ple=1 + est_gpu=${EST_GPU_GIB}GiB > VRAM -> auto --n-cpu-moe $N_CPU_MOE / ${BLOCK_COUNT}"
+        NGL="999"
     else
-        N_CPU_MOE="0"
+        USE_AUTO_FIT="1"
+        NGL="auto"
     fi
+elif [[ "$VARIANT" == "cpu" ]]; then
+    NGL="0"
+else
+    NGL="999"
 fi
+[[ "$N_CPU_MOE" -lt 0 ]] && N_CPU_MOE="0"
 
 case "$VARIANT" in
     amd-rocm) DEVICE="ROCm0" ;;
@@ -206,10 +255,16 @@ if [[ -z "$API_KEY" && "$LISTEN" != "127.0.0.1" && "$LISTEN" != "localhost" && "
 fi
 echo "[variant]  $VARIANT ($BIN_DIR) device $DEVICE"
 echo "[model]    $MODEL"
+echo "[inspect]  arch=$MODEL_ARCH size=${TOTAL_GIB}GiB ple=$HAS_PLE mtp=$HAS_MTP fits_vram=$FITS_VRAM auto_fit=$USE_AUTO_FIT"
 
 if [[ "$BENCH" == "1" ]]; then
-    BENCH_ARGS=(-m "$MODEL" -ngl "$NGL" -fa on -p 512 -n 128 -r 3 -lm mmap -lzm "$LAZY_MODE" -ctk "$KV_QUANT" -ctv "$KV_QUANT" --device "$DEVICE")
-    [[ "$IS_QWEN4" == "1" ]] && BENCH_ARGS+=(-ot "per_layer_token_embd=CPU")
+    BENCH_ARGS=(-m "$MODEL" -fa on -p 512 -n 128 -r 2 -lm mmap -lzm "$LAZY_MODE" -ctk "$KV_QUANT" -ctv "$KV_QUANT" --device "$DEVICE")
+    if [[ "$USE_AUTO_FIT" == "1" ]]; then
+        BENCH_ARGS+=(-fitt 1024)
+    else
+        BENCH_ARGS+=(-ngl "$NGL")
+    fi
+    [[ "$HAS_PLE" == "1" ]] && BENCH_ARGS+=(-ot "per_layer_token_embd=CPU")
     [[ "$N_CPU_MOE" -gt 0 ]] && BENCH_ARGS+=(-ncmoe "$N_CPU_MOE")
     unset GGML_BACKEND_PATH || true
     cd "$BIN_DIR"
@@ -235,11 +290,10 @@ SERVER_ARGS=(
     --min-p 0.0
     --device "$DEVICE"
 )
-if [[ "$IS_QWEN4" == "1" ]]; then
-    SERVER_ARGS+=(-ot "per_layer_token_embd=CPU")
-    if [[ "$MTP_DEPTH" -gt 0 ]]; then
-        SERVER_ARGS+=(--spec-type draft-mtp --spec-draft-n-max "$MTP_DEPTH")
-    fi
+[[ "$USE_AUTO_FIT" == "1" ]] && SERVER_ARGS+=(-fit on -fitt 1024)
+[[ "$HAS_PLE" == "1" ]] && SERVER_ARGS+=(-ot "per_layer_token_embd=CPU")
+if [[ "$HAS_MTP" == "1" && "$MTP_DEPTH" -gt 0 ]]; then
+    SERVER_ARGS+=(--spec-type draft-mtp --spec-draft-n-max "$MTP_DEPTH")
 fi
 [[ "$N_CPU_MOE" -gt 0 ]] && SERVER_ARGS+=(--n-cpu-moe "$N_CPU_MOE")
 [[ -n "$API_KEY" ]] && SERVER_ARGS+=(--api-key "$API_KEY")

@@ -1,6 +1,6 @@
 # Variant 1: Portable Flagship GPU Host (AMD Priority · NVIDIA · Universal Vulkan)
 
-Runs **`Qwen4-35B-A3B`** at maximum speed on **AMD GPUs** (RDNA 4 `gfx1201`, RDNA 3, RDNA 2, CDNA), **NVIDIA GPUs** (CUDA 13.5 + automatic `cudart` fetch), or **any Vulkan GPU**, with automatic VRAM budgeting (`-ncmoe` hybrid CPU+GPU offload for 8–24 GB cards) and automatic backend fallback. Auto-deploy stays on Qwen4. A larger flagship can be passed with `-Model`; smaller families are refused.
+Runs **`Qwen4-35B-A3B`** at maximum speed on **AMD GPUs** (RDNA 4 `gfx1201`, RDNA 3, RDNA 2, CDNA), **NVIDIA GPUs** (CUDA 13.5 + automatic `cudart` fetch), or **any Vulkan GPU**, with automatic VRAM budgeting (`-ncmoe` hybrid CPU+GPU offload for 8–24 GB cards) and automatic backend fallback. Auto-deploy stays on Qwen4. An explicit `-Model` path is refused for a smaller family, and also when the shard set is larger than VRAM plus RAM minus 8 GiB.
 
 See [`../README.md`](../README.md) for all variants (Split-Pane OS Shell, Raspberry Pi Kiosk / `ggml-rpc` Cluster, Headless Linux Appliance) and [`BENCHMARKS.md`](BENCHMARKS.md) for full measured numbers.
 
@@ -12,6 +12,9 @@ See [`../README.md`](../README.md) for all variants (Split-Pane OS Shell, Raspbe
 
 # Windows: launch GPU server (:8080) + Portable llm.asm Split-Pane OS UI (:8088) together
 .\variants\portable\deploy.ps1 -WithOsUi
+
+# Windows: bring both back after the next logon (a Windows Update reboot leaves them stopped)
+.\variants\portable\install-windows-logon.ps1
 
 # Windows: run verified llama-bench microbenchmark
 .\variants\portable\deploy.ps1 -Bench
@@ -27,7 +30,7 @@ See [`../README.md`](../README.md) for all variants (Split-Pane OS Shell, Raspbe
 | Option (PS1 / SH) | Default | Description |
 |---|---|---|
 | `-Variant` / `--variant` | `auto` | `auto`, `amd-rocm`, `amd-vulkan`, `nvidia-cuda`, `vulkan`, `cpu` |
-| `-Model` / `--model` | auto, Qwen4 quant for this VRAM | First shard of Qwen4, or an explicit larger flagship. Smaller models are refused |
+| `-Model` / `--model` | auto, Qwen4 quant for this VRAM | First shard of Qwen4, or another file that fits in VRAM plus RAM. Smaller families and overweight files are refused |
 | `-Listen` / `--listen` | `127.0.0.1` | Bind address (use `0.0.0.0` for Raspberry Pi / LAN access) |
 | `-Port` / `--port` | `8080` | OpenAI HTTP/SSE API port |
 | `-Context` / `--context` | `8192` | Context window (`32768` works smoothly when GPU is exclusive) |
