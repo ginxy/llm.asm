@@ -5,15 +5,17 @@
 ### Beyond Linux. Beyond CUDA. Beyond the Operating System.
 
 **A self-evolving Ring-0 AI operating system and GPU inference engine written in pure x86-64 NASM and hand-assembled NVIDIA Ampere SASS.**  
-Boots straight onto an RTX 3090 from UEFI with **zero Linux, zero CUDA, zero NVIDIA driver, and zero `libc`** — running **`Qwen4-35B-A3B`** (`64K` context in `22 GB` VRAM) while writing, compiling, and hot-reloading live Ring-0 C apps in a split-pane framebuffer as you interact with them.
+Boots straight onto an RTX 3090 from UEFI with **zero Linux, zero CUDA, zero NVIDIA driver, and zero `libc`** — running **`Qwen4-35B-A3B`** (`64K` context in `22 GB` VRAM) while writing, compiling, and hot-reloading live Ring-0 C apps in a split-pane framebuffer as you interact with them.  
+**Extended by Fabrizio Esposito ([@ginxy](https://github.com/ginxy))** with an **AMD GPU port** (RDNA 4 `gfx1201` Radeon AI PRO R9700, Vulkan & ROCm 10, plus NVIDIA CUDA), **Raspberry Pi & small-device deployments** (Thin-OS Kiosk & `ggml-rpc` cluster), a **Portable Split-Pane OS Shell**, and an **updated December 2026 multi-model catalog** (up to `176.9B`–`320.8B` hybrid & `ggml-rpc` cluster models).
 
 [![Architecture](https://img.shields.io/badge/arch-x86--64%20NASM%20%2B%20SM86%20SASS-38bdf8?style=flat-square)](00-engine/)
+[![AMD & RPi Suite](https://img.shields.io/badge/variants-AMD%20RDNA4%20%C2%B7%20RPi%20%C2%B7%20Multi--Model-ef4444?style=flat-square)](variants/README.md)
 [![Boot](https://img.shields.io/badge/boot-UEFI%20Ring--0%20%7C%20Zero%20Linux-4ade80?style=flat-square)](00-engine/baremetal/)
 [![Dependencies](https://img.shields.io/badge/runtime%20deps-0%20libc%20%C2%B7%200%20CUDA%20%C2%B7%200%20Linux-22d3ee?style=flat-square)](CONTRIBUTING.md)
 [![License: MIT](https://img.shields.io/badge/license-MIT-f59e0b?style=flat-square)](LICENSE)
 [![GitHub stars](https://img.shields.io/github/stars/alesha-pro/llm.asm?style=flat-square&color=a78bfa)](https://github.com/alesha-pro/llm.asm/stargazers)
 
-[Flagship OS](#beyond-the-os-self-evolving-bare-metal-ai) · [Performance](#verified-bare-metal-performance) · [Architecture](#boot-to-gpu-to-app-architecture) · [Quick Start](#quick-start) · [What Else Is in This Repo](#what-else-is-in-this-repo) · [Ecosystem](#ecosystem) · [Contributing](#contributing)
+[AMD · RPi · Models](#amd-gpu-raspberry-pi--multi-model-suite) · [Flagship OS](#beyond-the-os-self-evolving-bare-metal-ai) · [Performance](#verified-bare-metal-performance) · [Architecture](#boot-to-gpu-to-app-architecture) · [Quick Start](#quick-start) · [What Else Is in This Repo](#what-else-is-in-this-repo) · [Ecosystem](#ecosystem) · [Contributing](#contributing)
 
 <!-- Drop upcoming bare-metal Qwen4-35B-A3B live coding & hot-reload demo video/GIF here -->
 <img src="assets/llm-asm-qwen4-cyberpunk.png" alt="llm.asm running Qwen4-35B-A3B bare-metal on RTX 3090 with live cyberpunk theme and nvtop GPU HUD" width="900" />
@@ -21,6 +23,41 @@ Boots straight onto an RTX 3090 from UEFI with **zero Linux, zero CUDA, zero NVI
 <sub><i>Live <code>1280x800</code> UEFI GOP framebuffer of <code>llm.asm</code> running <code>Qwen4-35B-A3B</code> at <b>149.0 tok/s</b> (<code>PEAK 150.6</code>) with live <code>set_theme(preset=cyberpunk)</code> + <code>nvtop</code> GPU HUD, <code>22398 / 24576 MiB</code> VRAM, <code>x86-64 Ring0 (ZERO OS)</code>, and <code>192.168.1.204:8080 [e1000]</code>.</i></sub>
 
 </div>
+
+---
+
+## AMD GPU, Raspberry Pi & Multi-Model Suite
+
+> **Contributions by Fabrizio Esposito ([@ginxy](https://github.com/ginxy))** on branch [`amd-rdna4-multi-variant`](https://github.com/ginxy/llm.asm/tree/amd-rdna4-multi-variant), extending upstream [`alesha-pro/llm.asm`](https://github.com/alesha-pro/llm.asm) beyond NVIDIA-only bare-metal UEFI into an AMD-first, Raspberry Pi–ready, multi-model deployment suite.
+
+### 1. AMD GPU Port & Multi-Variant Runtime
+- **AMD-Priority GPU Host ([`variants/portable/`](variants/portable/README.md)):** One-command Windows (`deploy.ps1`) and Linux (`deploy.sh`) deployment on **AMD GPUs — including RDNA 4 (`gfx1201`, Radeon AI PRO R9700), RDNA 3 (`gfx1100`), RDNA 2 (`gfx1032`), and CDNA** — alongside NVIDIA CUDA 13.5 and universal Vulkan, with automatic ROCm→Vulkan and CUDA→Vulkan fallback.
+- **Automated Hardware & GGUF Pipeline:** Includes live GPU/RAM probing ([`probe_gpu.py`](variants/portable/probe_gpu.py)), `<5 ms` binary GGUF header inspection ([`resolve_model.py`](variants/portable/resolve_model.py)), automatic PLE CPU offload (`-ot per_layer_token_embd=CPU --lazy-mode on`), MTP speculative decoding (`--spec-type draft-mtp --spec-draft-n-max 2`), automatic hybrid VRAM+RAM MoE sizing (`--n-cpu-moe` / `-fit on`), multi-arch ROCm 10 setup ([`setup-rocm.ps1`](variants/portable/setup-rocm.ps1)), custom local Vulkan `0da2b84` builder with Qwen4 top-k row Flash Attention ([`build-vulkan-qwen4.ps1`](variants/portable/build-vulkan-qwen4.ps1)), Windows logon autostart ([`install-windows-logon.ps1`](variants/portable/install-windows-logon.ps1)), and headless Linux `systemd` / Docker Compose appliance profiles ([`variants/appliance/`](variants/appliance/README.md)).
+- **Native `00-engine` RDNA 4 Target & Bare-Metal Guide:** Adds the [`amd-rdna4.mk`](00-engine/targets/amd-rdna4.mk) target manifest, the `gfx1100 -> gfx1201` porting roadmap ([`00-engine/kernels/gfx1201/README.md`](00-engine/kernels/gfx1201/README.md), [`00-engine/PORTING_GPU.md`](00-engine/PORTING_GPU.md)), and the 3-path headless Linux / Linux-static assembly / bare-metal UEFI operator guide ([`variants/BAREMETAL.md`](variants/BAREMETAL.md)). *(Note: zero-Linux UEFI `BOOTX64.EFI` currently targets NVIDIA `sm86`/`sm89`; production AMD RDNA 4 runs via `variants/portable/` Vulkan/ROCm and minimal Linux `amdgpu`, while native Linux `/dev/kfd` assembly covers `gfx1032`/`gfx1100` dense Qwen3.)*
+- **Portable Split-Pane Self-Evolving OS Shell ([`variants/os-shell/`](variants/os-shell/README.md)):** Zero-dependency Python 3 stdlib web OS bringing the `llm.asm` experience — left chat (`[THINK]`, `/effort`, `/theme`) + right pane (`F1` live `nvtop` GPU HUD + sparkline, `F2` 16-slot App Launcher, `F3` CSP-sandboxed live HTML5/Canvas hot-reload) and native agent tools (`inspect_os`, `set_theme`, `app_write`/`app_read`/`app_list`/`app_run`) — to any AMD/NVIDIA GPU or Raspberry Pi.
+
+### 2. Raspberry Pi & Small-Device Deployments ([`variants/rpi-appliance/`](variants/rpi-appliance/README.md))
+- **Mode 3A · Pi Thin-OS Kiosk (Recommended):** Zero-install terminal streaming TUI ([`pi_client.py`](variants/portable/pi_client.py)) or full Split-Pane Web OS with `systemd` autostart ([`install-rpi-thin-os.sh`](variants/rpi-appliance/install-rpi-thin-os.sh)) and fullscreen kiosk ([`kiosk-autostart.sh`](variants/rpi-appliance/kiosk-autostart.sh)), keeping a Raspberry Pi 4/5 silent at ~5W while streaming **`127–140.5 tok/s`** from a LAN AMD/NVIDIA GPU host.
+- **Mode 3B · Multi-GPU `ggml-rpc` LAN Cluster:** Expose multiple AMD/NVIDIA GPU workers ([`start-gpu-worker.ps1`](variants/rpi-appliance/start-gpu-worker.ps1) / [`start-gpu-worker.sh`](variants/rpi-appliance/start-gpu-worker.sh)) to a Raspberry Pi / coordinator ([`start-rpc-coordinator.sh`](variants/rpi-appliance/start-rpc-coordinator.sh)) to pool VRAM across LAN for 125B–320B+ models.
+- **Mode 3C · Guarded Offline Pi Script ([`deploy-rpi-local.sh`](variants/rpi-appliance/deploy-rpi-local.sh)):** Refuses silent fallback to undersized local models and directs users to the Thin-OS + LAN GPU host workflow.
+
+### 3. Updated December 2026 Multi-Model Catalog & Verified AMD R9700 Benchmarks
+Live-verified on **AMD Radeon AI PRO R9700 (`gfx1201`, 32 GiB VRAM, ReBAR) + 96 GiB RAM (Threadripper PRO 3955WX)** via `llama-vulkan-qwen4` (`0da2b84`):
+
+| Model (Live Verified) | Total / Active Params | Arch | Quant & Size | Placement | `llama-bench` (`pp512` / `tg128`) | Live Streaming Decode | Notes |
+|---|---|---|---|---|---:|---:|---|
+| **`Qwen4-35B-A3B`** *(default)* | `56.4B / 3B` | `qwen4exp` | `UD-Q5_K_XL` (`40.23 GiB`) | 100% GPU active + PLE in RAM | `2,379` / `104.0` (`4K: 2,919 / 87.3`) | **`127–140.5 tok/s`** *(warm MTP)* | **6.2x** 4K prefill vs `b13302` |
+| **`NVIDIA-Nemotron-3.5-Bolt-74B-A9B`** | `74.0B / 9B` | `nemotron_h_moe` | `UD-Q2_K_XL` (`26.78 GiB`) | **100% in 32 GiB VRAM** | `1,360.13` / `68.66` | **`54.61 tok/s`** *(256 tok)* | 2x MoE params inside Qwen4 VRAM |
+| **`Qwen3.8-Flash-Next`** | `176.9B / 6B` | `qwen4exp` | `UD-Q2_K_XL` (`74.12 GiB`) | Hybrid (`--n-cpu-moe 24` + lazy PLE) | Hybrid (`27.64 GiB` RAM) | **`13.10 tok/s`** *(TTFT `1.05s`)* | Stronger than Qwen4 (`AA ~28` vs `~25`, BenchLM `59.7` vs `57.7`) |
+
+**Expanded 5-Tier Model Presets ([`fetch_model.py --list`](variants/portable/fetch_model.py) · [`variants/MODELS.md`](variants/MODELS.md)):**
+- **Tier 1 · Qwen4 All-VRAM / Hybrid:** `qwen4-32gb` (`UD-Q5_K_XL`), `qwen4-24gb` (`UD-IQ4_XS`), `qwen4-16gb` (`UD-Q3_K_XL`), `qwen4-quality` (`UD-Q6_K_XL`).
+- **Tier 2 · Stronger Hybrid Flagships (`32G` VRAM + `96G` RAM):** `qwen38-flash-next` (`176.9B / 6B`), `qwen38-flash-next-iq4`, `glm53-flash` (`320.8B / 18B`, MIT, DeepSWE `63.4`), `glm53-flash-q2xl`.
+- **Tier 3 · Larger MoE Models (`27–60 GiB`):** `nemotron-74b-vram`, `nemotron-74b-q4`, `qwen35-122b-vram` (`122.1B / 10B`), `qwen35-122b-iq4`, `nemotron-120b` (`120B / 12B`).
+- **Tier 4 · 100%-VRAM Dense Alternatives:** `qwen38-27b` (`27.3B`, `23.6 GiB`), `gemma4-31b` (`30.7B`, `25.6 GiB`).
+- **Tier 5 · Multi-Node `ggml-rpc` Cluster Titans (`--force`):** `minimax-m3` (`125.6 GiB`, AA `44.4`), `deepseek-v41-flash` (`279.8 GiB`, 552B MoE), `kimi-k31-pro` (`500+ GiB`, 2.8T).
+
+**Full Documentation & Reports:** [`variants/README.md`](variants/README.md) · [`variants/MODELS.md`](variants/MODELS.md) · [`variants/BAREMETAL.md`](variants/BAREMETAL.md) · [`variants/portable/BENCHMARKS.md`](variants/portable/BENCHMARKS.md) · [`TEST_REPORT.md`](TEST_REPORT.md) ([PDF](TEST_REPORT.pdf)) · [`NEXT_STEPS.md`](NEXT_STEPS.md)
 
 ---
 
@@ -173,6 +210,27 @@ make test-cpu          # Runs HTTP server, CLI, and scheduler CPU test suites
 make all               # Builds Phase 1 (asm-llm, test_math), Phase 2 (asm-llm-os.elf), Phase 3 (asm-gpt-train)
 ```
 
+### 4. Deploy on AMD GPUs, Raspberry Pi & Multi-Model Suite (`variants/`)
+
+```powershell
+# Windows (AMD RDNA 4/3/2 Vulkan or ROCm 10, NVIDIA CUDA) — GPU server (:8080) + Portable OS UI (:8088)
+.\variants\portable\deploy.ps1 -WithOsUi
+
+# Browse and fetch models from the December 2026 5-tier catalog
+python variants/portable/fetch_model.py --list
+.\variants\portable\deploy.ps1 -Model models\Qwen3.8-Flash-Next\UD-Q2_K_XL\Qwen3.8-Flash-Next-UD-Q2_K_XL-00001-of-00004.gguf -WithOsUi
+```
+
+```bash
+# Linux (AMD Vulkan/ROCm, NVIDIA CUDA) or Headless Appliance
+./variants/portable/deploy.sh --with-os-ui
+docker compose -f variants/appliance/docker-compose.yml --profile amd-rocm up -d
+
+# Raspberry Pi Thin-OS Client / Kiosk pointing at your LAN AMD/NVIDIA GPU host
+python3 variants/portable/pi_client.py --host <gpu-box-ip> --port 8080
+sudo ./variants/rpi-appliance/install-rpi-thin-os.sh --backend http://<gpu-box-ip>:8080
+```
+
 ---
 
 ## What Else Is in This Repo
@@ -181,7 +239,9 @@ Beyond the flagship bare-metal GPU OS, `llm.asm` spans seven zero-bloat low-leve
 
 | Module | What It Is | Stack & Size | Verified Highlights |
 |---|---|---:|---|
-| [`00-engine/`](00-engine/) | **Bare-Metal GPU OS & Static GPU Engines** | Pure x86-64 NASM + SM86/SM89 SASS (`BOOTX64_QWEN35.EFI` / `BOOTX64.EFI`) | Flagship UEFI AI OS (`Qwen4-35B-A3B` & `Qwen3.5-35B-A3B`), static Linux `/dev/nvidia*` engines, `llm-asm` CLI, epoll HTTP/SSE server, paged/radix scheduler, [`sass-toolchain`](00-engine/tools/sass-toolchain/), and Ada [`SM89` unified target](00-engine/PORTING_SM89.md) |
+| [`00-engine/`](00-engine/) | **Bare-Metal GPU OS & Static GPU Engines** | Pure x86-64 NASM + SM86/SM89 SASS & AMD `gfx1032`/`gfx1100` | Flagship UEFI AI OS (`Qwen4-35B-A3B` & `Qwen3.5-35B-A3B`), static Linux `/dev/nvidia*` & `/dev/kfd` engines, `llm-asm` CLI, epoll HTTP/SSE server, paged/radix scheduler, [`sass-toolchain`](00-engine/tools/sass-toolchain/), Ada [`SM89`](00-engine/PORTING_SM89.md), and AMD RDNA 4 [`gfx1201` target/porting docs](00-engine/kernels/gfx1201/README.md) ([`amd-rdna4.mk`](00-engine/targets/amd-rdna4.mk)) |
+| [`variants/`](variants/) | **Multi-Variant AMD / NVIDIA / Raspberry Pi Suite & OS Shell** | PowerShell, Bash, Python 3 stdlib, Docker/`systemd` | **By Fabrizio Esposito ([@ginxy](https://github.com/ginxy)):** AMD RDNA 4 (`gfx1201`) / Vulkan / ROCm 10 & NVIDIA auto-deploy ([`portable/`](variants/portable/README.md)), zero-dependency Split-Pane OS Shell ([`os-shell/`](variants/os-shell/README.md)), Raspberry Pi Thin-OS Kiosk & `ggml-rpc` cluster ([`rpi-appliance/`](variants/rpi-appliance/README.md)), and headless Linux appliance ([`appliance/`](variants/appliance/README.md)) |
+| [`variants/MODELS.md`](variants/MODELS.md) & [`TEST_REPORT.md`](TEST_REPORT.md) | **December 2026 Multi-Model Catalog, Bare-Metal Guide & Test Report** | Markdown + PDF engineering report | 5-tier model catalog (`27B` dense to `320.8B` hybrid / `2.8T` RPC), live R9700 benchmarks ([`BENCHMARKS.md`](variants/portable/BENCHMARKS.md)), 3-path bare-metal/appliance guide ([`BAREMETAL.md`](variants/BAREMETAL.md)), [`TEST_REPORT.pdf`](TEST_REPORT.pdf), and [`NEXT_STEPS.md`](NEXT_STEPS.md) |
 | [`01-qwen3-inference/`](01-qwen3-inference/) | **Qwen3-0.6B Linux CPU Engine** | **33.2 KB** (`33,248 B`) pure x86-64 NASM | `126.8 tok/s` peak on EPYC 7642 (`40T`), **`+18%..+36%` vs `llama.cpp` CPU**, `64/64` PyTorch greedy parity, supports `.asmbin` v1/v2 (`Q8_0`) & v4 (`Q4_0`/`Q4_K`), optional `AVX1=1` / `SSE2=1` fallbacks |
 | [`02-baremetal-os/`](02-baremetal-os/) | **Bootable SMP CPU Bare-Metal OS** | **50 KB** (`50,668 B`) pure x86-64 NASM | `74–94 ms` cold boot, `134.9 tok/s` KVM (`16` vCPUs), Proxmox `0 GB` disk (`55.4 tok/s`), built-in [`usb2ps2.asm`](shared/usb/usb2ps2.asm) xHCI USB driver, `SSE2=1` / `AVX1=1` / `CHAT_SESSIONS=1..4` builds, `os-qwen35` for Qwen3.5-2B |
 | [`03-minigpt-train/`](03-minigpt-train/) | **From-Scratch Mini-GPT Trainer + TUI** | **33.9 KB** (`33,872 B`) pure x86-64 NASM | `27,662 tok/s` training (`24T` EPYC 7642), `1.0000000000` gradient cosine across all 21 tensors vs PyTorch CPU, live `80x24` UTF-8 Braille TUI |
@@ -262,12 +322,15 @@ Beyond the flagship bare-metal GPU OS, `llm.asm` spans seven zero-bloat low-leve
 - [`sapotero/llm.asm-macos`](https://github.com/sapotero/llm.asm-macos) — native macOS (Apple silicon) port of Phase 01 in AArch64 assembly.
 - [`sidx04/llm.asm` (`riscv` branch)](https://github.com/sidx04/llm.asm/tree/riscv) — RISC-V (RV64GC, LP64D) Linux port of Phase 01 in pure riscv64 assembly, built on the AArch64 port above.
 - [`pochi111222/llm.asm-extended`](https://github.com/pochi111222/llm.asm-extended) — UEFI-native bare-metal OS based on `llm.asm`, with 64-bit memory management above 4 GiB and 1-4 core inference.
+- [`ginxy/llm.asm` (`amd-rdna4-multi-variant`)](https://github.com/ginxy/llm.asm/tree/amd-rdna4-multi-variant) — by **Fabrizio Esposito ([@ginxy](https://github.com/ginxy))**: AMD GPU port (RDNA 4 `gfx1201` Radeon AI PRO R9700, Vulkan & ROCm 10, plus NVIDIA CUDA), Raspberry Pi Thin-OS Kiosk & multi-GPU `ggml-rpc` cluster deployments, zero-dependency Portable Split-Pane OS Shell, headless Linux/Docker appliance, and expanded December 2026 multi-model catalog.
 
 Want to port `llm.asm` to a new GPU (RTX 4090 `sm89`, RTX 5090 `sm120`, AMD RDNA3, Intel Arc)? Start with [`00-engine/PORTING_GPU.md`](00-engine/PORTING_GPU.md) and [`00-engine/PORTING_SM89.md`](00-engine/PORTING_SM89.md). Building an external port, language binding, or downstream OS? Host it in your own repository and open an issue or PR with a link to list it here.
 
 ## Contributing
 
 We keep `main` strictly focused on zero-bloat x86-64 assembly, hand-assembled GPU SASS, bare-metal OSes, hypervisors, and in-kernel ML with hard numerical verification. Read [`CONTRIBUTING.md`](CONTRIBUTING.md) before opening a PR.
+
+**Fork Contributions:** The AMD GPU port (`gfx1201` RDNA 4 / Vulkan / ROCm 10), Raspberry Pi Thin-OS & `ggml-rpc` cluster deployments, Portable Split-Pane OS Shell, headless Linux/Docker appliance, and expanded December 2026 multi-model catalog in this branch are authored by **Fabrizio Esposito ([@ginxy](https://github.com/ginxy))**, built on top of upstream [`alesha-pro/llm.asm`](https://github.com/alesha-pro/llm.asm).
 
 **License:** [MIT](LICENSE)
 
