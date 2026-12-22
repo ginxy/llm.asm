@@ -1,7 +1,7 @@
 # `llm.asm` Multi-Variant AMD / NVIDIA / Raspberry Pi — Engineering Test Report
 
 - **Date:** December 15, 2026
-- **Repository:** `https://github.com/ginxy/llm.asm` (private, branch `amd-rdna4-multi-variant`, upstream `alesha-pro/llm.asm`)
+- **Repository:** `https://github.com/ginxy/llm.asm` (public, branch `amd-rdna4-multi-variant`, upstream `alesha-pro/llm.asm`)
 - **Primary Test Workstation:** Windows 11 · **AMD Radeon AI PRO R9700** (`1002:7551`, RDNA 4 / `gfx1201`, `32,624 MiB` VRAM, ReBAR enabled, driver `26.11.2`) · **AMD Ryzen Threadripper PRO 3955WX** (16C/32T) · **96 GiB RAM** (`98,130 MiB`)
 - **Inference Engine:** Custom local Vulkan `llama.cpp` `0da2b84` (`variants/runtime/llama-vulkan-qwen4`, Qwen4 top-k row Flash Attention enabled) + `b13302` Vulkan & ROCm 10.0 (`gfx1201` libraries)
 

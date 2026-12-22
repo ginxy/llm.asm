@@ -110,9 +110,9 @@ If you later want to extend upstream `alesha-pro/llm.asm`'s pure-assembly `00-en
 
 ---
 
-## 6. Git Workflow (Private Repo + Upstream Sync)
+## 6. Git Workflow (Public Repo + Upstream Sync)
 
-- **`origin`:** Private repo `https://github.com/ginxy/llm.asm.git`
+- **`origin`:** Public repo `https://github.com/ginxy/llm.asm.git`
 - **`upstream`:** Upstream `https://github.com/alesha-pro/llm.asm.git`
 - **Active branch:** `amd-rdna4-multi-variant`
 - Pull upstream updates anytime without touching your branch:
