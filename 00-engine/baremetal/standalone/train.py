@@ -85,6 +85,9 @@ def export(path):
     inputs, outputs, a, b = train()
     path.mkdir(parents=True, exist_ok=True)
     (path / "M0LOG.ON").write_bytes(b"M0TRACE1\r\n")
+    guide = Path(__file__).with_name("GUIDE.TXT")
+    if guide.is_file():
+        (path / "GUIDE.TXT").write_bytes(guide.read_bytes())
     lines = [f"%define NN_WIDTH {WIDTH}", f"%define NN_STEPS {STEPS}",
              f"%define NN_IN {len(inputs)}", f"%define NN_OUT {len(outputs)}"]
     check = 2166136261

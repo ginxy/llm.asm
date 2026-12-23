@@ -98,7 +98,7 @@ help_msg: db 'help memmap pci acpi pat selftest gpu net reboot shutdown'
     db ' infer'
 %endif
 %ifdef RDNA_STANDALONE
-    db 13,10,'Local CPU / model infer ask <topic> diag log',13,10
+    db 13,10,'Local CPU / model infer ask <topic> diag log ls cat <file> clear',13,10
     db 'Console recorded when enabled. Do not enter secrets.'
 %elifdef RDNA_AGENT
     db 13,10,'Local assistant via COM1 / no GPU initialization',13,10
@@ -122,6 +122,7 @@ c_selftest: db `selftest`,0
 c_gpu: db `gpu`,0
 c_reboot: db `reboot`,0
 c_shutdown: db `shutdown`,0
+c_clear: db `clear`,0
 %ifndef GPU_TARGET_GFX1201
 k_no_gpu: db `GPU: no `, GPU_CHIP, ` (`, GPU_PCI_ID, `) found\r\n`,0
 k_pci_cmd: db GPU_CHIP, ` PCI_CMD=`,0

@@ -33,10 +33,11 @@ ALLOWED_FLAGSHIP = re.compile(
 )
 
 # Small/legacy families refused by default unless matched by ALLOWED_FLAGSHIP or --allow-small
+# Exclude MoE active-parameter suffixes like -A3B / -A8B / -A9B via (?<![aA0-9]).
 BELOW_FLAGSHIP = re.compile(
     r"(qwen[123](?!\.8|\.6|\.5-(?:122|35|27)b)(?!\d)|"
     r"llama[\-_][123]|gemma-?[123]|phi[\-_]|mistral-?7b|smollm|tinyllama|"
-    r"(?:^|[^0-9])(?:0\.6|0\.8|1\.5|1\.7|2|3|4|7|8|9|12|14)b(?:[^0-9]|$))",
+    r"(?:^|[^aA0-9])(?:0\.6|0\.8|1\.5|1\.7|2|3|4|7|8|9|12|14)b(?:[^0-9]|$))",
     re.IGNORECASE,
 )
 
@@ -317,7 +318,7 @@ def _explicit(path: Path, vram_mib: int, allow_small: bool = False) -> Path:
         raise SystemExit(f"Pass the first shard (*00001-of-*), not {target.name}")
     if not shards_complete(target):
         raise SystemExit(f"Refusing {target.name}: shard set is incomplete")
-    if not allow_small and is_below_flagship(str(target)):
+    if not allow_small and is_below_flagship(target.name):
         raise SystemExit(
             f"Refusing {target.name}: deploy serves Qwen4 or a flagship model (pass --allow-small to override)."
         )
@@ -406,6 +407,12 @@ def self_test() -> None:
                         f"{match.group('stem')}-{index:0{width}d}-of-{match.group('count')}{match.group('ext')}"
                     ).write_bytes(b"f")
             assert resolve(root, str(fp), 32624, 98130) == fp, f"Should accept {flagship_name}"
+
+        # Custom MoE active-param (-A3B) inside a path containing '8b' must not false-positive
+        custom_moe = root / "tmp_8b" / "Custom-MoE-48B-A3B-UD-Q4_K_XL.gguf"
+        custom_moe.parent.mkdir(parents=True, exist_ok=True)
+        custom_moe.write_bytes(b"m")
+        assert resolve(root, str(custom_moe), 32624, 98130) == custom_moe
 
         # Legacy small model must be refused by default
         try:

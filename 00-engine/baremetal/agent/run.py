@@ -178,14 +178,26 @@ def physical(port, model, online):
                 chunk = uart.read(max(1, min(4096, uart.in_waiting)))
                 if chunk:
                     return chunk
-        serve(read, uart.write, session_dir(), model, online)
+
+        def send(data):
+            # Pace 8-byte bursts so a polled 16-byte 16550 RX FIFO cannot overrun.
+            for i in range(0, len(data), 8):
+                uart.write(data[i:i+8])
+                uart.flush()
+                if i + 8 < len(data):
+                    time.sleep(0.004)
+
+        serve(read, send, session_dir(), model, online)
 
 
 def review(path, model):
     # Replay observations only. Recorded protocol frames cannot request actions.
     agent = Companion(model, lambda _: None)
     with path.open("rb") as src:
-        src.seek(max(0, path.stat().st_size - 131072))
+        offset = max(0, path.stat().st_size - 131072)
+        src.seek(offset)
+        if offset > 0:
+            src.readline()  # discard partial mid-line prefix after a tail seek
         for line in src:
             agent.observe(line)
     if not agent.facts:

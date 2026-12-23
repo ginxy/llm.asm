@@ -1,0 +1,22 @@
+llm.asm Standalone R9700 USB Cold-Boot Checklist
+================================================
+1. Automatic boot checks (verify above m0> prompt):
+   - ExitBootServices OK & Ring-0 selftest PASS (vector 3 is intentional)
+   - CPU inference PASS (33,504 FP32 params in pure x86-64 NASM)
+   - Log / M0xxxxxx.LOG / USB checkpoints active
+   - Radeon AI PRO R9700: AMD IP discovery OK / GC 12.0.1 / VRAM MiB=32768
+   - R9700 preflight PASS. No GPU writes issued.
+
+2. First cold-boot pass (safe, read-only GPU inspection):
+   m0> log
+   m0> ask boot
+   m0> infer
+   m0> ls
+   m0> shutdown
+
+3. Optional second cold-boot pass (experimental GPU dispatch):
+   - Power off completely, boot USB via F8, confirm preflight PASS, then:
+   m0> compute
+   - Expect: R9700 compute PASS / 1024 integers + 1024 RMSNorm floats
+   - Run shutdown, restore BIOS Secure Boot, and inspect in Windows:
+     python 00-engine/baremetal/standalone/recover.py I:/

@@ -35,6 +35,8 @@ and stop before active testing.
 | `ask boot`, `ask keyboard`, `ask gpu`, `ask logs` | Generate guidance for a single topic |
 | `diag` | Report network status and use detected PCI, keyboard and link state to select diagnostic prompts |
 | `log` | Show the current filename and whether post-handoff recording is active |
+| `ls`, `cat <file>` | Read-only FAT32 root directory listing and 8.3 text viewer (for example `cat GUIDE.TXT`) |
+| `clear` | Clear the console viewport (`Up`/`Down` arrows recall recent commands) |
 | `gpu`, `net`, `selftest` | Repeat hardware checks |
 | `preflight` | R9700 edition only. Inspect prerequisites without programming the GPU |
 | `shutdown` | Save the final checkpoint and request ACPI power-off |
@@ -75,6 +77,7 @@ FAT32 USB test drive. Keep the applicable license files with the image.
 | `EFI/BOOT/BOOTX64.EFI` | Standard CPU model and discovery |
 | `r9700/EFI/BOOT/BOOTX64.EFI` | Same features plus pinned R9700 firmware and the optional compute experiment |
 | `M0LOG.ON` | Opt in to recording. First eight ASCII bytes must be `M0TRACE1` |
+| `GUIDE.TXT` | Plain-text on-device boot checklist readable via `cat GUIDE.TXT` |
 
 [test_hardware.py](test_hardware.py) runs the assembled code in Unicorn
 with a stuck timer, unavailable USB registers, controller startup and
@@ -90,6 +93,14 @@ sectors. The R9700 suite requires an automatic preflight refusal on
 virtual VGA, verifies that refusal in the saved log and checks the manual
 preflight command. Both suites reject unexpected active compute markers.
 No physical disk, passthrough GPU or model server is used.
+
+[test_coldstart.py](test_coldstart.py) captures the live workstation's ACPI
+tables (`FACP`, `MCFG`, `IVRS`, `DSDT`), 64-bit R9700 ReBAR apertures, multi-xHCI
+controller layout and USB descriptors (or a deterministic WRX80+R9700 fixture
+with `--offline`), runs the assembled `BOOTX64.EFI` routines against that twin
+in Unicorn, verifies `--usb X:/` when mounted, and boots a 3-controller
+split-xHCI QEMU VM (`i8042=off`) where keyboard and storage sit on separate
+PCIe xHCI controllers.
 
 ## Recover a session
 
@@ -123,9 +134,10 @@ other USB files is collected. Remove the marker to disable future recording.
 - [storage.inc](storage.inc) uses xHCI and [USB Bulk-Only Transport](https://www.usb.org/sites/default/files/usbmassbulk_10.pdf)
   to locate the same file. Use a direct USB 2 high-speed or USB 3 port, a
   single BOT drive with 512-byte sectors, FAT32 on the first MBR partition
-  (0B/0C) or an unpartitioned FAT32 disk. Keep the keyboard and stick on
-  the same controller. GPT, UAS-only devices and arbitrary multi-disk
-  selection are unsupported. Disconnect other USB storage.
+  (0B/0C) or an unpartitioned FAT32 disk. Multiple PCIe xHCI controllers are
+  supported simultaneously, so the keyboard and USB stick may sit on different
+  xHCI controllers. GPT and UAS-only devices are unsupported. Disconnect
+  unrelated USB storage where possible.
 - The native driver walks the FAT chain read-only. Every changed sector must
   match the entire prior snapshot, including boot stamp and sector number,
   immediately before writing. Each write is read back. A mismatch stops

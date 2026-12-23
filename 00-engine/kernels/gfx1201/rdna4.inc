@@ -18,14 +18,22 @@
     S_SOP1 SOP1_MOV_B32, 2, R_TTMP9
 %endmacro
 
+%undef VOP2_MIN_F32
+%define VOP2_MIN_F32 0x15
 %undef VOP2_MAX_F32
 %define VOP2_MAX_F32 0x16
 
-; SMEM op moves to bits 17:13. SBASE is still a register pair.
+; Prevent silent emission of RDNA3 encodings if an unported GLC/soffset macro is called.
+%unmacro S_LOAD_SO 5
+%unmacro G_LOADX_GLC 5
+%unmacro G_STOREX_GLC 5
+%unmacro G_ATOMIC_GLC 5
+
+; SMEM op moves to bits 17:13. SBASE is still a register pair; IOFFSET is signed 24-bit.
 %unmacro S_LOAD 4
 %macro S_LOAD 4
     dd 0xF4000000 | ((%1) << 13) | ((%2) << 6) | ((%3) >> 1)
-    dd 0xF8000000 | ((%4) & 0x1FFFFF)
+    dd 0xF8000000 | ((%4) & 0xFFFFFF)
 %endmacro
 
 ; GLOBAL is a 96-bit instruction. SADDR is in word 0, VDST / VDATA

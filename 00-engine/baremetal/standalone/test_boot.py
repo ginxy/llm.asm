@@ -33,6 +33,7 @@ def make_disk(disk, efi, enabled):
         fs.writebytes("EFI/BOOT/BOOTX64.EFI", efi)
         if enabled:
             fs.writebytes("M0LOG.ON", b"M0TRACE1")
+        fs.writebytes("GUIDE.TXT", b"First pass: log, ask boot, infer, shutdown.\r\n")
         fs.writebytes("KEEP.TXT", b"unrelated user data")
     mbr = bytearray(OFFSET)
     mbr[450] = 12
@@ -114,6 +115,9 @@ def boot(disk, enabled=True, corrupt=False, r9700=False):
             for words, line in EXAMPLES:
                 command("ask " + words.split()[0].upper() + "?", line.encode())
             command("ask xyz", b"Unknown topic")
+            command("ls", b"GUIDE.TXT")
+            command("cat guide.txt", b"First pass: log, ask boot, infer, shutdown.")
+            command("clear", b"clear\r\nm0> ")
             command("infer", b"CPU inference PASS")
             command("log", b"USB checkpoints active" if enabled else b"RAM only")
             vm.stdin.write(b"shutdown\n")

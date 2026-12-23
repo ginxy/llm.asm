@@ -900,6 +900,10 @@ read_line_dual:
     mov r12,rdi
     mov r13d,esi
     xor ebx,ebx
+%ifdef RDNA_STANDALONE
+    mov al,[hist_head]
+    mov [hist_pos],al
+%endif
 .rd:
     call read_key_dual
     cmp al,13
@@ -910,6 +914,12 @@ read_line_dual:
     je .back
     cmp al,127
     je .back
+%ifdef RDNA_STANDALONE
+    cmp al,0x81                         ; Up arrow: previous command
+    je .hist_up
+    cmp al,0x82                         ; Down arrow: next command
+    je .hist_dn
+%endif
     cmp al,32
     jb .rd
     cmp al,126
@@ -923,6 +933,9 @@ read_line_dual:
 .back:
     test ebx,ebx
     jz .rd
+    call .erase_one
+    jmp .rd
+.erase_one:
     dec ebx
     ; Erase on COM1 ("\b \b") and on GOP (single backspace glyph)
     mov al,8
@@ -932,14 +945,82 @@ read_line_dual:
     mov al,8
     call emit_serial_only
     cmp byte [draw_enabled],0
-    je .rd
+    je .erase_ret
     mov al,8
     push rbx
     call glyph
     pop rbx
-    jmp .rd
+.erase_ret:
+    ret
+%ifdef RDNA_STANDALONE
+.hist_up:
+    movzx eax,byte [hist_head]
+    movzx ecx,byte [hist_count]
+    test ecx,ecx
+    jz .rd
+    sub eax,ecx
+    movzx edx,byte [hist_pos]
+    cmp edx,eax
+    jle .rd
+    dec edx
+    mov [hist_pos],dl
+    jmp .hist_load
+.hist_dn:
+    movzx edx,byte [hist_pos]
+    movzx eax,byte [hist_head]
+    cmp edx,eax
+    jae .rd
+    inc edx
+    mov [hist_pos],dl
+.hist_load:
+    test ebx,ebx
+    jz .hist_cleared
+    call .erase_one
+    jmp .hist_load
+.hist_cleared:
+    movzx edx,byte [hist_pos]
+    cmp dl,[hist_head]
+    je .rd
+    and edx,3
+    shl edx,8
+    lea rsi,[hist_buf]
+    add rsi,rdx
+.hist_cp:
+    mov al,[rsi]
+    test al,al
+    jz .rd
+    cmp ebx,r13d
+    jae .rd
+    inc rsi
+    mov [r12+rbx],al
+    inc ebx
+    call emit
+    jmp .hist_cp
+%endif
 .enter:
     mov byte [r12+rbx],0
+%ifdef RDNA_STANDALONE
+    test ebx,ebx
+    jz .no_hist
+    cmp ebx,255
+    ja .no_hist
+    movzx eax,byte [hist_head]
+    mov edx,eax
+    and edx,3
+    shl edx,8
+    lea rdi,[hist_buf]
+    add rdi,rdx
+    mov rsi,r12
+    lea ecx,[ebx+1]
+    rep movsb
+    inc al
+    mov [hist_head],al
+    mov [hist_pos],al
+    cmp byte [hist_count],4
+    jae .no_hist
+    inc byte [hist_count]
+.no_hist:
+%endif
     call nl
     mov rax,rbx
     pop r13
@@ -1361,15 +1442,28 @@ shell:
 %endmacro
 %ifdef RDNA_STANDALONE
     cmp dword [cmdline],'ask '
-    jne .local
+    jne .chk_cat
     lea rsi,[cmdline+4]
     call nn_answer
+    jmp shell
+.chk_cat:
+    cmp dword [cmdline],'cat '
+    jne .chk_cat_bare
+    lea rsi,[cmdline+4]
+    call disk_cat
+    jmp shell
+.chk_cat_bare:
+    cmp dword [cmdline],'cat'
+    jne .local
+    lea rsi,[cmdline+3]
+    call disk_cat
     jmp shell
 .local:
     command nn_model,nn_info
     command nn_diag,nn_diagnose
     command nn_infer,nn_test
     command nn_log,trace_status
+    command c_ls,disk_ls
 %elifdef RDNA_AGENT
     cmp dword [cmdline],'ask '
     je agent_request
@@ -1404,10 +1498,19 @@ shell:
     command c_infer,rdna_infer
 %endif
     command c_net,net_print_status
+    command c_clear,clear_console
     command c_shutdown,poweroff
     command c_reboot,reboot
     say unknown
     jmp shell
+clear_console:
+    call clear_screen
+    cmp byte [font_scale],2
+    jne .ret
+    mov dword [cursor_x],16
+    mov dword [cursor_y],16
+.ret:
+    ret
 clear_screen:
     call gpu_restore_bar1_fb
     mov rdi,[fb]

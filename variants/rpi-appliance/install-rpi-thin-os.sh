@@ -8,20 +8,22 @@ set -euo pipefail
 
 BACKEND=""
 OS_PORT="8088"
+API_KEY=""
 INSTALL_DIR="/opt/llm-asm-os"
 RUN_USER="${SUDO_USER:-$USER}"
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
-        --backend) BACKEND="$2"; shift 2 ;;
+        --backend) BACKEND="${2%/}"; shift 2 ;;
         --port) OS_PORT="$2"; shift 2 ;;
+        --api-key) API_KEY="$2"; shift 2 ;;
         --user) RUN_USER="$2"; shift 2 ;;
         *) echo "Unknown arg: $1" >&2; exit 2 ;;
     esac
 done
 
 if [[ -z "$BACKEND" ]]; then
-    echo "Usage: sudo $0 --backend http://<gpu-box-ip>:8080 [--port 8088]" >&2
+    echo "Usage: sudo $0 --backend http://<gpu-box-ip>:8080 [--port 8088] [--api-key <token>]" >&2
     exit 2
 fi
 
@@ -30,7 +32,13 @@ mkdir -p "$INSTALL_DIR/variants/os-shell" "$INSTALL_DIR/variants/portable"
 cp "$REPO_ROOT/variants/os-shell/llm_asm_os.py" "$INSTALL_DIR/variants/os-shell/"
 cp "$REPO_ROOT/variants/portable/pi_client.py" "$INSTALL_DIR/variants/portable/"
 cp "$REPO_ROOT/variants/portable/probe_gpu.py" "$INSTALL_DIR/variants/portable/"
-chown -R "$RUN_USER":"$RUN_USER" "$INSTALL_DIR"
+RUN_GROUP="$(id -gn "$RUN_USER")"
+chown -R "$RUN_USER":"$RUN_GROUP" "$INSTALL_DIR"
+
+ENV_FILE="$INSTALL_DIR/llm-asm-os.env"
+printf 'LLM_ASM_API_KEY=%s\n' "$API_KEY" > "$ENV_FILE"
+chown "$RUN_USER":"$RUN_GROUP" "$ENV_FILE"
+chmod 600 "$ENV_FILE"
 
 sed -e "s|__BACKEND__|${BACKEND}|g" \
     -e "s|__PORT__|${OS_PORT}|g" \
@@ -44,6 +52,7 @@ systemctl enable --now llm-asm-os.service
 echo "[ok] llm.asm Thin-OS active on http://$(hostname -I | awk '{print $1}'):${OS_PORT} -> ${BACKEND}"
 HOSTPORT="${BACKEND#http://}"
 HOSTPORT="${HOSTPORT#https://}"
+HOSTPORT="${HOSTPORT%%/*}"
 GPU_HOST="${HOSTPORT%%:*}"
 GPU_PORT="${HOSTPORT##*:}"
 if [[ "$GPU_PORT" == "$HOSTPORT" ]]; then GPU_PORT="8080"; fi

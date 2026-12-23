@@ -25,3 +25,11 @@ disk_cluster: resd 1
 disk_budget: resd 1
 disk_index: resd 1
 disk_phase: resd 1
+disk_root_clus: resd 1
+reserve_align 8
+xhci_disk_dma: resq 1
+disk_mounted: resb 1
+hist_count: resb 1
+hist_head: resb 1
+hist_pos: resb 1
+hist_buf: resb 4*256

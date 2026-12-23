@@ -153,12 +153,31 @@ class Tests(unittest.TestCase):
         self.agent.online = True
         self.assertIn("Usage", self.request("docs https://example.invalid"))
         fetch.assert_not_called()
-        fetch.return_value = "<td>Radeon RX 9070 XT</td><td>RDNA4 gfx1201 16 GiB</td>"
+        fetch.return_value = "<td>Radeon RX 9070 XT</td><td>RDNA 4 gfx1201 16 GiB</td>"
         self.assertIn("gfx1201", self.request("docs gpu"))
-        fetch.return_value = "8086  Intel\n\t100e  82540EM\n8087  End\n"
+        fetch.return_value = "8086  Intel\n\t100e  82540EM " + "X"*110 + "\r\n8087  End\n"
         self.assertIn("82540EM", lookup("nic"))
         fetch.side_effect = TimeoutError()
         self.assertIn("unavailable", self.request("docs nic"))
+
+    def test_noisy_serial_prefix_and_tail_review(self):
+        out = []
+        self.agent.feed(b"\xff\x00noise\x1eM0A1 " + self.tag + b" model\r\n", out.append)
+        self.assertEqual(out[0], b"\x83")
+        import tempfile
+        from pathlib import Path
+        from run import review
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / "serial.log"
+            # Pad past 128 KiB so seek lands mid-line inside "...CONFIG12345678",
+            # which must not forge a fake G12345678 GPU stage marker.
+            pad = b"A" * 100 + b"\r\n"
+            prefix = pad * 1400 + b"PREFIX_CONFIG12345678\r\nExitBootServices OK\r\n"
+            log.write_bytes(prefix)
+            review(log, self.model)
+            sent = self.model.messages[-1]["content"]
+            self.assertIn("ExitBootServices OK", sent)
+            self.assertNotIn("G12345678", sent)
 
 
 if __name__ == "__main__":

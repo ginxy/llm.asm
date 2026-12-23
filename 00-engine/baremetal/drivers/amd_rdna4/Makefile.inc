@@ -85,7 +85,7 @@ agent-live-test: agent-verify
 	$(PYTHON) agent/run.py --live-test
 
 # CPU inference and opt-in USB recording. The firmware-free build is the default.
-.PHONY: standalone standalone-verify standalone-r9700 standalone-r9700-verify standalone-checks standalone-weights
+.PHONY: standalone standalone-verify standalone-r9700 standalone-r9700-verify standalone-coldstart standalone-checks standalone-weights
 STANDALONE := build/standalone
 STANDALONE_NASM := nasm -Wall -Werror -w-reloc-abs-dword -w-reloc-abs-qword $(TARGET_DEFINES) $(NASMFLAGS) -DRDNA_STANDALONE
 
@@ -112,3 +112,7 @@ standalone-r9700: standalone-weights
 standalone-r9700-verify: standalone-r9700 standalone-checks
 	$(PYTHON) tests/rdna4_compute.py
 	$(PYTHON) standalone/test_boot.py --r9700 $(STANDALONE)/r9700/EFI/BOOT/BOOTX64.EFI
+	$(PYTHON) standalone/test_coldstart.py --offline $(STANDALONE)/r9700/EFI/BOOT/BOOTX64.EFI
+
+standalone-coldstart: standalone-r9700
+	$(PYTHON) standalone/test_coldstart.py $(STANDALONE)/r9700/EFI/BOOT/BOOTX64.EFI

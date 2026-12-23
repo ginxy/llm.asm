@@ -106,7 +106,9 @@ XK_SCAN_PASSES equ 8                    ; 300 ms + 7 * 250 ms = ~2 s worst case
 %ifdef RDNA_STANDALONE
 %define D_IN            0x1b0           ; USB bulk IN pipe in controller state
 %endif
-%define XS_D_GOT        0x178           ; dword what the last XE_HID device gave: 1 keyboard | 2 mouse
+%define XS_D_GOT        0x178           ; dword what the last XE_HID device gave: 1 keyboard | 2 mouse | 4 storage
+%define XS_PREV_REP     0x200           ; qword previous 8-byte HID keyboard report on this controller
+%define XS_MODS         0x208           ; byte modifier state on this controller
 
 XE_HID   equ 0                          ; xk_enum results
 XE_HUB   equ 1
@@ -560,7 +562,10 @@ xhci_kbd_init:
     push r15
     sub rsp,8
     mov dword [rsp],-1                  ; first mouse-only controller index (-1 none, -2 fallback pass)
+    mov dword [rsp+4],1                 ; max DMA controller slots
     mov byte [xhci_active],0
+    mov byte [xhci_has_kbd],0
+    mov dword [xhci_live_count],0
     mov dword [xhci_kbuf_head],0
     mov dword [xhci_kbuf_tail],0
     mov qword [xhci_prev_rep],0
@@ -577,16 +582,34 @@ xhci_kbd_init:
     jz .no_dma
     cmp dword [xhci_count],0
     je .no_ctrl
+    mov eax,[xhci_dma_slots]
+    test eax,eax
+    jnz .slots_nz
+    mov eax,1
+.slots_nz:
+    cmp eax,XHCI_MAX_CONTROLLERS
+    jbe .slots_ok
+    mov eax,XHCI_MAX_CONTROLLERS
+.slots_ok:
+    mov [rsp+4],eax
 
     xor ebp,ebp                         ; controller index
 .next_ctrl:
     cmp ebp,[xhci_count]
     jb .probe_ctrl
+    cmp dword [xhci_live_count],0
+    jne .done
     mov ebp,[rsp]                       ; no keyboard on any controller: retry mouse-only fallback?
     cmp ebp,0
     jl .done
     mov dword [rsp],-2
 .probe_ctrl:
+    mov eax,[xhci_live_count]
+    cmp eax,[rsp+4]
+    jae .done
+    imul rax,rax,XK_DMA_PAGES*4096
+    add rax,[xhci_dma_pa]
+    mov r15,rax
     lea rax,[xhci_ecam]
     mov r12,[rax+rbp*8]
     test r12,r12
@@ -834,6 +857,23 @@ xhci_kbd_init:
     call xk_say
     mov eax,[r14+XS_MAXPORTS]
     call xk_dec
+    ; Ensure Port Power (PORTSC.PP, bit 9) is asserted when PPC=1 cleared it on HCRST.
+    xor ecx,ecx
+.pp_lp:
+    cmp ecx,[r14+XS_MAXPORTS]
+    jae .pp_done
+    mov edx,ecx
+    shl edx,4
+    mov eax,[rbx+0x400+rdx]
+    test eax,(1<<9)
+    jnz .pp_nxt
+    and eax,XK_PORTSC_KEEP
+    or eax,(1<<9)
+    mov [rbx+0x400+rdx],eax
+.pp_nxt:
+    inc ecx
+    jmp .pp_lp
+.pp_done:
     ; USB2 devices reappear only after the controller reset plus connect debounce
     ; (100 ms+); scan after 300 ms, then rescan unexamined ports every 250 ms.
     mov ecx,300
@@ -998,11 +1038,10 @@ xhci_kbd_init:
     call xk_mdelay
     jmp .scan_pass
 .passes_done:
-    ; No keyboard on this controller. If a mouse was found, remember the first
-    ; mouse-only controller and keep scanning remaining controllers for a keyboard;
-    ; only fall back to mouse-only when no controller has a keyboard.
+    ; No keyboard on this controller. When multiple DMA slots are available,
+    ; keep any controller with mouse or BOT storage and continue scanning the rest.
 %ifdef RDNA_STANDALONE
-    cmp dword [r14+D_IN+XP_SLOT],0     ; storage-only fallback can still record diagnostics
+    cmp dword [r14+D_IN+XP_SLOT],0     ; storage-only controller can still record diagnostics / serve ls & cat
     jne .storage_fallback
 %endif
     cmp dword [r14+XS_PIPE_M+XP_SLOT],0
@@ -1010,6 +1049,8 @@ xhci_kbd_init:
 %ifdef RDNA_STANDALONE
 .storage_fallback:
 %endif
+    cmp dword [rsp+4],1
+    ja .scan_end
     cmp dword [rsp],-2                  ; already on fallback pass
     je .scan_end
     cmp dword [rsp],0
@@ -1031,16 +1072,27 @@ xhci_kbd_init:
     cmp dword [rbx+XP_SLOT],0
     je .no_arm_k
     call xk_arm_int
+    mov byte [xhci_has_kbd],1
 .no_arm_k:
     lea rbx,[r14+XS_PIPE_M]
     cmp dword [rbx+XP_SLOT],0
-    je .done
+    je .record_live
     call xk_arm_int
     mov byte [xhci_mouse],1
+.record_live:
+    mov eax,[xhci_live_count]
+    lea rdx,[xhci_live_dma]
+    mov [rdx+rax*8],r15
+    inc eax
+    mov [xhci_live_count],eax
+    cmp dword [rsp+4],1
+    jbe .done
+    cmp eax,[rsp+4]
+    jb .ctrl_skip
     jmp .done
 
 .ctrl_halt:
-    ; No keyboard on this controller: halt it cleanly before trying next
+    ; Unused controller: halt it cleanly before reusing its DMA slot on the next controller
     lea rdi,[k_xk_nokbd]
 .stop_controller:
     call xk_say
@@ -1053,10 +1105,13 @@ xhci_kbd_init:
     mov ecx,200
     call xk_mmio_wait
     test eax,eax
-    jz .ctrl_skip
+    jz .halted_ok
     lea rdi,[k_xk_halt]
     call xk_say
     jmp .done
+.halted_ok:
+    and word [r12+4],~4                 ; disable bus mastering on halted controller
+    jmp .ctrl_skip
 .unmapped:
     lea rdi,[k_xk_unmapped]
     call xk_say
@@ -1200,8 +1255,8 @@ xk_enum:
 .mps_8:
     mov edx,8
 .not_ls:
-    cmp ebx,4                           ; SuperSpeed -> 512
-    jne .not_ss
+    cmp ebx,4                           ; SuperSpeed / SuperSpeedPlus (speed >= 4) -> 512
+    jb .not_ss
     mov edx,512
 .not_ss:
     shl edx,16
@@ -1937,17 +1992,33 @@ xhci_kbd_poll:
     push rdx
     push rsi
     push rdi
+    push rbp
     push r14
     push r15
 
+    xor ebp,ebp
+.ctrl_loop:
+    cmp dword [xhci_live_count],0
+    jne .load_live
+    test ebp,ebp
+    jnz .pop_key
     mov r15,[xhci_dma_pa]
+    jmp .have_ctrl
+.load_live:
+    cmp ebp,[xhci_live_count]
+    jae .pop_key
+    lea rax,[xhci_live_dma]
+    mov r15,[rax+rbp*8]
+.have_ctrl:
+    test r15,r15
+    jz .next_live
     lea r14,[r15+XK_ST]
 
-    ; Drain any pending events from Event Ring
+    ; Drain any pending events from this controller's Event Ring
 .drain:
     call xk_evt_pop
     test eax,eax
-    jz .pop_key
+    jz .next_live
     mov eax,[r14+XS_EV_CTL]
     mov ecx,eax
     shr eax,10
@@ -2029,8 +2100,9 @@ xhci_kbd_poll:
     ; Decode 8-byte HID Boot Keyboard Report at [r15+XK_RPT_OFF]
     lea rsi,[r15+XK_RPT_OFF]
     mov al,[rsi]                        ; modifier byte (bit 1/5=Shift, bit 0/4=Ctrl)
+    mov [r14+XS_MODS],al
     mov [xhci_mods],al
-    ; Check each of the 6 keycode slots [rsi+2..rsi+7] against xhci_prev_rep[2..7]
+    ; Check each of the 6 keycode slots [rsi+2..rsi+7] against per-controller XS_PREV_REP[2..7]
     mov ecx,2
 .k_lp:
     cmp ecx,8
@@ -2038,8 +2110,8 @@ xhci_kbd_poll:
     movzx eax,byte [rsi+rcx]
     cmp al,4                            ; 0=none, 1=rollover, 2=POSTfail, 3=undef
     jb .k_nxt
-    ; Was this usage already pressed in previous report?
-    lea rdi,[xhci_prev_rep+2]
+    ; Was this usage already pressed in previous report on this controller?
+    lea rdi,[r14+XS_PREV_REP+2]
     mov edx,6
 .chk_prev:
     cmp al,[rdi]
@@ -2065,11 +2137,17 @@ xhci_kbd_poll:
     jmp .k_lp
 .save_prev:
     mov rax,[rsi]
+    mov [r14+XS_PREV_REP],rax
     mov [xhci_prev_rep],rax
 .rearm_k:
     lea rbx,[r14+XS_PIPE_K]
     call xk_arm_int
     jmp .drain
+
+.next_live:
+    inc ebp
+    cmp dword [xhci_live_count],0
+    jne .ctrl_loop
 
 .pop_key:
 %ifdef RDNA_STANDALONE
@@ -2090,6 +2168,7 @@ xhci_kbd_poll:
 .out:
     pop r15
     pop r14
+    pop rbp
     pop rdi
     pop rsi
     pop rdx
@@ -2143,6 +2222,25 @@ xk_hid_to_key:
     cmp bl,0x06                         ; Ctrl+C -> Esc
     je .k_esc
 .printable:
+    cmp bl,0x64                         ; Non-US \ and | on ISO keyboards
+    je .k_iso_bslash
+    cmp bl,0x54
+    jb .chk_main
+    cmp bl,0x63                         ; Numeric keypad 0x54..0x63 (/ * - + Enter 1..9 0 .)
+    ja .k_none
+    lea rax,[xk_hid_kp-0x54]
+    movzx eax,byte [rax+rbx]
+    pop rbx
+    ret
+.k_iso_bslash:
+    mov eax,'\'
+    test byte [xhci_mods],0x22
+    jz .iso_done
+    mov eax,'|'
+.iso_done:
+    pop rbx
+    ret
+.chk_main:
     cmp bl,0x38                         ; max table entry ('/')
     ja .k_none
     lea rax,[xk_hid_lo]
@@ -2205,16 +2303,18 @@ xk_hid_to_key:
            pop rbx
            ret
 
-; USB HID Usage Page 0x07 tables (indices 0x00..0x38)
+; USB HID Usage Page 0x07 tables (indices 0x00..0x38, plus keypad 0x54..0x63)
 xk_hid_lo:
     db 0,0,0,0
     db 'a','b','c','d','e','f','g','h','i','j','k','l','m'
     db 'n','o','p','q','r','s','t','u','v','w','x','y','z'
     db '1','2','3','4','5','6','7','8','9','0'
-    db 13,27,8,9,' ','-','=','[',']','\',0,';',39,'`',',','.','/'
+    db 13,27,8,9,' ','-','=','[',']','\','#',';',39,'`',',','.','/'
 xk_hid_hi:
     db 0,0,0,0
     db 'A','B','C','D','E','F','G','H','I','J','K','L','M'
     db 'N','O','P','Q','R','S','T','U','V','W','X','Y','Z'
     db '!','@','#','$','%','^','&','*','(',')'
-    db 13,27,8,9,' ','_','+','{','}','|',0,':',34,'~','<','>','?'
+    db 13,27,8,9,' ','_','+','{','}','|','~',':',34,'~','<','>','?'
+xk_hid_kp:
+    db '/','*','-','+',13,'1','2','3','4','5','6','7','8','9','0','.'

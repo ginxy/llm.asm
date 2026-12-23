@@ -45,6 +45,7 @@ X:\
     BOOT\
       BOOTX64.EFI
   M0LOG.ON
+  GUIDE.TXT
   LICENSE
   LICENSE.amdgpu
   tinygrad-LICENSE
@@ -70,6 +71,18 @@ $copy.Hash
 
 Compare against the local build you trust. Rebuilding the model or changing
 the assembly can change the checksum. A matching hash verifies the copy.
+
+To run an automated pre-reboot cold-start check against your workstation's live
+ACPI tables, 64-bit PCI BARs, xHCI controller topology and prepared USB stick
+(plus a 3-controller split-xHCI QEMU cold boot of the stick's boot files), run:
+
+```powershell
+python 00-engine/baremetal/standalone/test_coldstart.py --usb "$($usb):/"
+```
+
+This verifies the software path, USB layout and firmware tables from Windows.
+Actual motherboard UEFI handoff and untouched cold R9700 silicon state still
+require the powered-off boot below.
 
 ## 3. Select the USB boot on this ASUS board
 
@@ -103,6 +116,7 @@ includes typed text, so keep secrets out of the console.
 
 ```text
 log
+cat GUIDE.TXT
 ask boot
 infer
 shutdown

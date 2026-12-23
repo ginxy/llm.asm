@@ -160,8 +160,9 @@ function Resolve-ModelFile([string]$ExplicitModel, [int]$VramMib, [int]$RamMib) 
 
 $running = @(Get-CimInstance Win32_Process -Filter "Name='llama-server.exe'" -ErrorAction SilentlyContinue)
 if ($running.Count -gt 0) {
-    if ($Replace -and $Model) {
-        Write-Host "[replace] stopping llama-server so $Model can load"
+    if ($Replace) {
+        $targetLabel = if ($Model) { $Model } else { 'selected model' }
+        Write-Host "[replace] stopping llama-server so $targetLabel can load"
         foreach ($proc in $running) { Stop-Process -Id $proc.ProcessId -Force -ErrorAction SilentlyContinue }
         $deadline = (Get-Date).AddSeconds(30)
         do {
@@ -372,8 +373,9 @@ if ($WithOsUi) {
         $backendHost = if ($Listen -eq '0.0.0.0') { '127.0.0.1' } else { $Listen }
         $osArgs = @($osScript, '--backend', "http://${backendHost}:${Port}", '--host', $Listen, '--port', "$OsPort", '--backend-label', $selected)
         if ($ApiKey) { $osArgs += @('--api-key', $ApiKey) }
+        $quotedOsArgs = ($osArgs | ForEach-Object { if ($_ -match '\s') { '"' + ($_ -replace '"', '\"') + '"' } else { $_ } }) -join ' '
         Write-Host "[os-shell] starting llm.asm split-pane OS UI on http://${backendHost}:${OsPort}"
-        $osProc = Start-Process -FilePath $script:PythonExe -ArgumentList $osArgs -PassThru -NoNewWindow
+        $osProc = Start-Process -FilePath $script:PythonExe -ArgumentList $quotedOsArgs -PassThru -NoNewWindow
     } else {
         Write-Warning "OS shell script not found at $osScript"
     }

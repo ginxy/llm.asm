@@ -382,11 +382,16 @@ serial_present:     resb 1
 efi_conout_en:      resb 1
 is_hypervisor:      resb 1
 xhci_active:        resb 1
+xhci_has_kbd:       resb 1
+resb 3
 xhci_count:         resd 1
 XHCI_MAX_CONTROLLERS equ 8
 xhci_ecam:          resq XHCI_MAX_CONTROLLERS
 xhci_record:        resq XHCI_MAX_CONTROLLERS
 xhci_dma_pa:        resq 1
+xhci_dma_slots:     resd 1
+xhci_live_count:    resd 1
+xhci_live_dma:      resq XHCI_MAX_CONTROLLERS
 xhci_kbuf_head:     resd 1
 xhci_kbuf_tail:     resd 1
 xhci_kbuf:          resb 64

@@ -124,6 +124,9 @@ trace_begin:
     shl rdx,32
     or rax,rdx
     mov [trace_nonce],rax
+    mov ebx,16
+.try_name:
+    mov rax,[trace_nonce]
     mov word [trace_name],'M0'
     lea rdi,[trace_name+2]
     mov ecx,6
@@ -147,6 +150,9 @@ trace_begin:
     test rax,rax
     js .root
     call .close
+    inc qword [trace_nonce]
+    dec ebx
+    jnz .try_name
     jmp .root
 .create:
     lea rdx,[trace_wide]

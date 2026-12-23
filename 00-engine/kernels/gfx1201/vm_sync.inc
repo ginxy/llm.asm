@@ -15,11 +15,16 @@
 
 %macro VM_IOCTL 3                   ; init step, request, args offset
     mov     r13d, %1
+%%retry:
     mov     edi, [g_kfd + KFD_DRM_FD]
     mov     esi, %2
     lea     rdx, [args + %3]
     mov     eax, SYS_ioctl
     syscall
+    cmp     rax, -4                 ; -EINTR
+    je      %%retry
+    cmp     rax, -11                ; -EAGAIN
+    je      %%retry
     test    rax, rax
     js      .done
 %endmacro

@@ -25,6 +25,8 @@ muse_gemv:
     mov r10d,[rsp+144]
     test r10d,r10d
     jle .Ldone
+    test r9d,r9d
+    jle .Ldone
     vmovdqa ymm11,[rip+.Lmask]
 .Lrow:
     vxorps ymm0,ymm0,ymm0

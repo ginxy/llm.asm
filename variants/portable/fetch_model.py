@@ -18,7 +18,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from resolve_model import _pick_in_tree, family_bytes, is_below_flagship, shards_complete
+from resolve_model import _first_shard, _pick_in_tree, family_bytes, is_below_flagship, shards_complete
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 MODELS_ROOT = REPO_ROOT / "models"
@@ -196,7 +196,25 @@ def main() -> None:
         if cfg is None:
             raise SystemExit(f"Unknown preset {args.locate_preset}")
         dest = MODELS_ROOT / cfg["subdir"]
-        found = _pick_in_tree(dest, 0) if dest.is_dir() else None
+        found = None
+        if dest.is_dir():
+            pat = cfg.get("pattern", "")
+            if pat.endswith("/*"):
+                qdir = pat[:-2]
+                for candidate in [dest / qdir, *(p for p in dest.glob(f"*/{qdir}") if p.is_dir())]:
+                    cand = _first_shard(candidate)
+                    if cand and shards_complete(cand):
+                        found = cand
+                        break
+            elif pat and "*" not in pat:
+                exact = dest / pat
+                if exact.is_file():
+                    found = exact
+                else:
+                    matches = sorted(dest.rglob(pat))
+                    found = matches[0] if matches else None
+            else:
+                found = _pick_in_tree(dest, 0)
         if found is None or not shards_complete(found):
             raise SystemExit(3)
         try:

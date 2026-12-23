@@ -130,6 +130,14 @@ TOOL_DEFINITIONS = [
             "parameters": {"type": "object", "properties": {"name": {"type": "string"}}, "required": ["name"]},
         },
     },
+    {
+        "type": "function",
+        "function": {
+            "name": "app_delete",
+            "description": "Delete a non-built-in app from the 16-slot App FS to free a slot.",
+            "parameters": {"type": "object", "properties": {"name": {"type": "string"}}, "required": ["name"]},
+        },
+    },
 ]
 
 SYSTEM_PROMPT = (
@@ -182,18 +190,19 @@ class OSState:
             raise ValueError("Empty app code")
         if len(code.encode("utf-8")) > 256 * 1024:
             raise ValueError("App exceeds 256 KiB sandbox limit")
-        existing = self.list_apps()
-        if len(existing) >= 16 and not (APPS_DIR / f"{clean}.html").exists():
-            raise ValueError("App FS full (16 slots max)")
-        target = APPS_DIR / f"{clean}.html"
-        tmp = APPS_DIR / f".{clean}.tmp"
-        tmp.write_text(code, encoding="utf-8")
-        tmp.replace(target)
         with self.lock:
+            target = APPS_DIR / f"{clean}.html"
+            existing = self.list_apps()
+            if len(existing) >= 16 and not target.exists():
+                raise ValueError("App FS full (16 slots max; delete an unused app first)")
+            tmp = APPS_DIR / f".{clean}.{threading.get_ident()}.tmp"
+            tmp.write_text(code, encoding="utf-8")
+            tmp.replace(target)
             if open_now:
                 self.active_app = clean
                 self.active_pane = "run"
-        return {"ok": True, "name": clean, "bytes": target.stat().st_size, "opened": open_now}
+            size = target.stat().st_size
+        return {"ok": True, "name": clean, "bytes": size, "opened": open_now}
 
     def read_app(self, name: str) -> str:
         clean = self._clean_name(name)
@@ -235,8 +244,9 @@ class OSState:
 
     def get_hardware(self) -> dict[str, Any]:
         now = time.time()
-        if self._hw_cache and (now - self._hw_ts) < 30.0:
-            return self._hw_cache
+        with self.lock:
+            if self._hw_cache and (now - self._hw_ts) < 30.0:
+                return dict(self._hw_cache)
         hw: dict[str, Any] = {
             "primary_vendor": "unknown",
             "primary_name": platform.processor() or platform.machine(),
@@ -252,9 +262,10 @@ class OSState:
             hw = probe_gpu.probe_all(include_vulkan_bench=False)
         except Exception:
             pass
-        self._hw_cache = hw
-        self._hw_ts = now
-        return hw
+        with self.lock:
+            self._hw_cache = hw
+            self._hw_ts = now
+        return dict(hw)
 
     def backend_health(self) -> dict[str, Any]:
         headers = {}
@@ -322,6 +333,9 @@ class OSState:
                     self.active_app = clean
                     self.active_pane = "run"
                 return {"ok": True, "running": clean}
+            if name == "app_delete":
+                deleted = self.delete_app(str(arguments.get("name", "")))
+                return {"ok": deleted, "deleted": arguments.get("name")}
             return {"ok": False, "error": f"Unknown tool: {name}"}
         except Exception as exc:
             return {"ok": False, "error": str(exc)}
@@ -524,10 +538,21 @@ async function pollTelemetry(){
     const list=document.getElementById('appList');list.innerHTML='';
     (d.apps||[]).forEach((a,i)=>{
       const row=document.createElement('div');row.className='app-row';
-      row.innerHTML=`<span><b>${i+1}.</b> ${a.name} <small style="color:var(--mut)">(${a.bytes} B)</small></span>`;
+      const label=document.createElement('span');
+      const num=document.createElement('b');num.textContent=`${i+1}. `;
+      const nm=document.createTextNode(`${a.name} `);
+      const sz=document.createElement('small');sz.style.color='var(--mut)';sz.textContent=`(${a.bytes} B)`;
+      label.append(num,nm,sz);
+      const actions=document.createElement('div');actions.style.display='flex';actions.style.gap='6px';
       const btn=document.createElement('button');btn.textContent='Run';btn.className='pri';
       btn.onclick=()=>{currentApp=a.name;setPane('run');};
-      row.append(btn);list.append(row);
+      actions.append(btn);
+      if(a.name!=='sysmon'){
+        const del=document.createElement('button');del.textContent='Del';
+        del.onclick=async()=>{await fetch('/api/apps/delete',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:a.name})});pollTelemetry();};
+        actions.append(del);
+      }
+      row.append(label,actions);list.append(row);
     });
   }catch(_){}
 }
@@ -629,7 +654,7 @@ def make_handler(state: OSState):
                     raw = code.encode("utf-8")
                     self.send_response(200)
                     self.send_header("Content-Type", "text/html; charset=utf-8")
-                    self.send_header("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:")
+                    self.send_header("Content-Security-Policy", "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; form-action 'none'")
                     self.send_header("Content-Length", str(len(raw)))
                     self.end_headers()
                     self.wfile.write(raw)
@@ -647,6 +672,11 @@ def make_handler(state: OSState):
             if path == "/api/theme":
                 body = self._read_json()
                 self._send_json(200, state.set_theme(body.get("preset"), body.get("accent")))
+                return
+            if path == "/api/apps/delete":
+                body = self._read_json()
+                ok = state.delete_app(str(body.get("name", "")))
+                self._send_json(200 if ok else 400, {"ok": ok})
                 return
             if path == "/api/chat":
                 self._handle_chat()
@@ -729,6 +759,15 @@ def make_handler(state: OSState):
                         final_content = content
                         break
 
+                    if not msg.get("tool_calls"):
+                        msg = {
+                            "role": "assistant",
+                            "content": "",
+                            "tool_calls": [
+                                {"id": c["id"], "type": "function", "function": {"name": c["name"], "arguments": json.dumps(c["arguments"])}}
+                                for c in calls
+                            ],
+                        }
                     messages.append(msg)
                     for c in calls:
                         res = state.execute_tool(c["name"], c["arguments"])
@@ -739,6 +778,8 @@ def make_handler(state: OSState):
                             "name": c["name"],
                             "content": json.dumps(res),
                         })
+                if not final_content and tool_events:
+                    final_content = "Completed requested tool actions."
 
                 wall_s = time.perf_counter() - t0
                 if decode_tps <= 0 and total_tokens > 0 and wall_s > 0:
@@ -781,7 +822,7 @@ def main() -> None:
     parser.add_argument("--backend-label", default="portable-gpu", help="Display label for HUD")
     parser.add_argument("--host", default="127.0.0.1", help="Listen address (0.0.0.0 for LAN)")
     parser.add_argument("--port", type=int, default=8088, help="OS shell HTTP port")
-    parser.add_argument("--api-key", default="", help="Optional Bearer token for backend")
+    parser.add_argument("--api-key", default=os.environ.get("LLM_ASM_API_KEY", ""), help="Optional Bearer token for backend (or LLM_ASM_API_KEY)")
     args = parser.parse_args()
 
     state = OSState(args.backend, args.backend_label, args.api_key)

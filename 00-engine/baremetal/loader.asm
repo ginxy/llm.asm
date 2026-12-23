@@ -61,6 +61,16 @@ efi_call:
 %endmacro
 entry:
     cld
+    push rcx
+    push rdx
+    lea rdi,[data_end]
+    lea rcx,[virtual_end]
+    sub rcx,rdi
+    shr rcx,3
+    xor eax,eax
+    rep stosq
+    pop rdx
+    pop rcx
     mov [handle],rcx
     mov [system_table],rdx
     mov rax,[rdx+96]
@@ -307,17 +317,35 @@ entry:
     boot_call 40
     checked
 %endif
-    ; Allocate the xHCI keyboard DMA block below 4 GiB (best-effort)
+    ; Allocate xHCI DMA blocks below 4 GiB: up to one per controller, 1-block fallback.
+    mov ecx,[xhci_count]
+    test ecx,ecx
+    jnz .xhci_cnt_nz
+    mov ecx,1
+.xhci_cnt_nz:
+    cmp ecx,XHCI_MAX_CONTROLLERS
+    jbe .xhci_try_alloc
+    mov ecx,XHCI_MAX_CONTROLLERS
+.xhci_try_alloc:
+    mov [xhci_dma_slots],ecx
+    imul edx,ecx,xhci_dma_pages
     mov eax,0xfffff000
     mov [xhci_dma_pa],rax
     mov edi,1                           ; AllocateMaxAddress (< 4 GiB)
     mov esi,2                           ; EfiLoaderData
-    mov edx,xhci_dma_pages              ; rings/contexts + up to 1023 scratchpad pages
+    push rcx
     lea rcx,[xhci_dma_pa]
     boot_call 40
+    pop rcx
     test rax,rax
     jns .xhci_dma_ok
+    cmp ecx,1
+    je .xhci_dma_fail
+    mov ecx,1
+    jmp .xhci_try_alloc
+.xhci_dma_fail:
     mov qword [xhci_dma_pa],0
+    mov dword [xhci_dma_slots],0
 .xhci_dma_ok:
 %ifdef RDNA_STANDALONE
     call trace_close

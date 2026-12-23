@@ -119,6 +119,7 @@ class Companion:
         self.selftest_frame = False
         self.selftest_break = False
         self.identity = None
+        self.diag_model = None
         self.evidence_text = ""
         self.devices = ""
         self.pci_names = {}
@@ -166,7 +167,8 @@ class Companion:
         self.pending = lines.pop()[-4096:]
         for line in lines:
             line = line.removesuffix(b"\r")
-            match = FRAME.fullmatch(line)
+            candidate = line[line.rfind(b"\x1e"):] if b"\x1e" in line else line
+            match = FRAME.fullmatch(candidate)
             if not match:
                 self.observe(line)
                 continue

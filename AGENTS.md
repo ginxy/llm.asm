@@ -32,12 +32,15 @@ the contiguous prefix. Its sector headers do not validate payload contents.
 
 From `00-engine/baremetal`, run `make TARGET=amd-rdna4 standalone-verify`
 for the firmware-free QEMU and Unicorn suites. The R9700 edition needs the
-[pinned firmware](00-engine/baremetal/drivers/amd_rdna4/README.md#build-locally).
-Use the dedicated test medium for physical work.
+[pinned firmware](00-engine/baremetal/drivers/amd_rdna4/README.md#build-locally)
+and also runs [test_coldstart.py](00-engine/baremetal/standalone/test_coldstart.py)
+against a multi-xHCI cold-start twin (`--usb X:/` checks live workstation tables
+and mounted USB media). Use the dedicated test medium for physical work.
 
-The shell shows commands with `help`. General file listing and text viewing
-(`ls`, `cat`, paging), history and screen clearing were discussed as future
-work. The current FAT32 code locates the diagnostic file only.
+The shell shows commands with `help`, including `clear`, `Up`/`Down` command
+history, and strictly read-only FAT32 root `ls` and `cat <8.3-file>` (with
+paging, for example `cat GUIDE.TXT`). Sector writes remain limited to the
+preallocated diagnostic log file.
 
 The [Muse Glimmer CPU experiment](08-muse-glimmer-cpu/README.md) is a
 separate Windows microbenchmark. The recorded runs support retaining the
