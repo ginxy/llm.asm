@@ -106,7 +106,7 @@ If you later want to extend upstream `alesha-pro/llm.asm`'s pure-assembly `00-en
 1. **ISA Encoding Pack (`rdna4.inc`):** Translate `00-engine/kernels/gfx1100/rdna3.inc` to RDNA 4 (`gfx1201`) encodings (including `s_wait_loadcnt` / `s_wait_dscnt`) and verify byte-for-byte against `llvm-mc -mcpu=gfx1201`.
 2. **Linux `amdkfd` Bring-Up:** Extend `00-engine/kernels/gfx1032/kfd.asm` to accept `gfx_target_version` `120000..120199` and emit `RSRC1_GFX12` / `RSRC2_GFX12` HSA descriptors (Wave32).
 3. **Qwen4 Native Kernels:** Port Gated DeltaNet, BF16 GEMV/GEMM, 256-expert MoE router + grouped experts, 4-stream Hyper-Connections, PLE gather, and MTP head to RDNA 4.
-4. **Bare-Metal UEFI (`baremetal/drivers/amd_rdna4/`):** Implement PSP, SMU, MES, MEC, SDMA, and GPUVM page-table bring-up behind [`00-engine/baremetal/hal/gpu_ops.inc`](00-engine/baremetal/hal/gpu_ops.inc) on a Linux/VFIO or dedicated bare-metal test host.
+4. **[Bare-metal UEFI](00-engine/baremetal/drivers/amd_rdna4/README.md)** Validate the Ring-0 console and discovery table on an R9700. Then implement PSP, SMU, MES, MEC, SDMA and GPUVM behind the GPU HAL on a dedicated test host.
 
 ---
 

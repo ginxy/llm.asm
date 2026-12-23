@@ -23,4 +23,4 @@ The upstream Linux-static AMD engine in [`../gfx1100/`](../gfx1100/README.md) ru
 1. **ISA Encoding Pack (`rdna4.inc`):** RDNA 4 (`gfx1201`) changes SOPP/VOP/VBUFFER/GLOBAL/DS encodings and wait-counter instructions (`s_wait_loadcnt` / `s_wait_dscnt` replacing legacy `s_waitcnt`) relative to `gfx1100`, verified byte-for-byte against `llvm-mc -mcpu=gfx1201`.
 2. **KFD Bring-Up (`../gfx1032/kfd.asm`):** Extend `gfx_target_version` acceptance to `120000..120199` and emit `RSRC1_GFX12` / `RSRC2_GFX12` HSA kernel descriptors (Wave32).
 3. **Qwen4 Architecture Kernels:** Add Gated DeltaNet recurrence, BF16 GEMV/GEMM, 256-expert MoE router + grouped expert GEMV/GEMM, 4-stream Hyper-Connections, PLE n-gram gather, and MTP head (none of which are in `gfx1100` yet).
-4. **Bare-Metal UEFI (`baremetal/drivers/amd_rdna4/`):** Cold-boot PSP, SMU, MES, MEC, SDMA, and GPUVM page tables behind [`baremetal/hal/gpu_ops.inc`](../baremetal/hal/gpu_ops.inc).
+4. **[Bare-metal UEFI](../../baremetal/drivers/amd_rdna4/README.md)** now boots to a Ring-0 shell and discovers Navi 48. GPU firmware, GPUVM and queue bring-up remain open.

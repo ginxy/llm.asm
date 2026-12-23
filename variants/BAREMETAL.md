@@ -8,7 +8,7 @@
 | **Path 2 · True Zero-`libc` Linux-Static Assembly (`00-engine/`)** | Pure x86-64 NASM static ELF (`ld -static -nostdlib`) talking directly to `/dev/kfd` (AMD) or `/dev/nvidia*` (NVIDIA) — zero `libc`, zero `libcuda.so`, zero ROCm | **AMD RDNA 2 (`gfx1032`) & RDNA 3 (`gfx1100`)** · **NVIDIA Ampere/Ada/Blackwell (`sm86`/`sm89`/`sm120`)** | AMD KFD: dense **Qwen3** (`0.6B–8B`) · NVIDIA static: **Qwen3.5-35B-A3B / Qwen3 / Llama 3** | Zero-bloat native assembly inference on Linux |
 | **Path 3 · True Zero-Linux UEFI Bare-Metal OS (`BOOTX64.EFI` / `02-baremetal-os/`)** | Boots straight from UEFI firmware into Ring-0 x86-64 assembly — **zero Linux kernel, zero OS, zero drivers** | **GPU ISO:** NVIDIA Ampere (`sm86` RTX 3090) & Ada (`sm89` RTX 4090) · **CPU ISO:** **Any x86-64 PC** | GPU ISO: **`Qwen4-35B-A3B` (`UD-IQ4_XS` + PLE)** & `Qwen3.5-35B-A3B` · CPU ISO: `Qwen3-0.6B` / `Qwen3.5-2B` | True zero-OS bare-metal boot from USB or Proxmox/QEMU VFIO |
 
-> **Honest RDNA 4 (`gfx1201`) Note:** Your **AMD Radeon AI PRO R9700** (`1002:7551`) uses **Path 1** (or Windows `deploy.ps1` + `install-windows-logon.ps1`). Upstream `00-engine/baremetal/` does not yet have an AMD PSP/MES/SDMA/GPUVM UEFI driver, and `00-engine/kernels/gfx1100/` uses RDNA 3 encodings for dense Qwen3 only (they do not execute on `gfx1201`).
+> **AMD Ring-0 boot** is available for Radeon AI PRO R9700 and RX 9070 series. The [Navi 48 build and test guide](../00-engine/baremetal/drivers/amd_rdna4/README.md) covers the standalone EFI, ISO and removable image. The console and discovery path work under emulation. GPU compute initialization is still pending. For AMD model inference use Path 1 or Windows `deploy.ps1`.
 
 ---
 

@@ -66,11 +66,22 @@ exception_top:
 resb 65536
 stack_top:
 reserve_align 4096
+%ifndef GPU_TARGET_GFX1201
 guest_workspace: resb 32*4096
 fw_tables: resb 43*4096
 fw_frames: resq 20563
+%endif
 gpu_ecam: resq 1
 gpu_pci_record: resq 1
+%ifdef GPU_TARGET_GFX1201
+reserve_align 8
+rdna_bytes: resq 1
+rdna_gc_base: resq 1
+rdna_mp0_base: resq 1
+rdna_mp1_base: resq 1
+rdna_sdma_base: resq 1
+rdna_table: resb RDNA_TABLE_BYTES
+%else
 gpu_bar0: resq 1
 gpu_bar1: resq 1
 gpu_bar3: resq 1
@@ -194,6 +205,7 @@ M2_GRCTX_MEM_BYTES equ 24*1024*1024
 %endif
 m2_grctx_mem:   resb M2_GRCTX_MEM_BYTES
 ; --- UI & M3 Bare-Metal Qwen3-0.6B Q8_0 Inference State ---
+%endif
 background:     resd 1
 scroll_top:     resd 1
 font_scale:     resb 1
@@ -202,6 +214,7 @@ m3_think_mode:  resb 1
 ps2_e0:         resb 1
 ps2_ctrl:       resb 1
 key_nonblock:   resb 1
+%ifndef GPU_TARGET_GFX1201
 resb 2
 m3_dim:         resq 1
 m3_hidden_dim:  resq 1
@@ -298,7 +311,9 @@ q35_env:        resq 32
 vp_x0:          resd 1
 vp_x1:          resd 1
 vp_y1:          resd 1
+%endif
 tui_active:     resb 1
+%ifndef GPU_TARGET_GFX1201
 hud_cur_gpu_pct: resb 1
 hud_idle_cnt:   resb 1
 resb 1
@@ -318,6 +333,7 @@ reserve_align 64
 q35_hud_metrics: resb 128
 reserve_align 4096
 q35_sb_buf:     resb 4096
+%endif
 %include "net/net_state.inc"
 ; --- Real-Hardware Boot & USB xHCI Keyboard State ---
 serial_present:     resb 1

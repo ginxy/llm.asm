@@ -70,6 +70,7 @@ entry:
     lea rax,[image]
     call hex
     call nl
+%ifndef GPU_TARGET_GFX1201
     mov rdi,[handle]
     lea rsi,[loaded_guid]
     lea rdx,[protocol]
@@ -116,11 +117,15 @@ entry:
     call efi_call
     checked
 %endif
+%endif
     lea rdi,[gop_guid]
     xor esi,esi
     lea rdx,[protocol]
     boot_call 320
     checked
+%ifdef GPU_TARGET_GFX1201
+    call rdna_select_gop
+%endif
 %ifdef QWEN35_ENGINE
     ; Split-pane Zero-App OS needs >= 1280x800; real AMI UEFI often boots in
     ; 1024x768 or 800x600. Pick the smallest GOP mode >= 1280x800 with valid FB.
@@ -185,6 +190,10 @@ entry:
     mov rax,[protocol]
     mov rax,[rax+24]
     mov rdx,[rax+24]
+%ifdef GPU_TARGET_GFX1201
+    test rdx,rdx
+    jz fail
+%endif
     mov [fb],rdx
     mov rcx,[rax+32]
     mov [fb_size],rcx
@@ -224,9 +233,11 @@ entry:
     shl rax,2
     cmp rax,rcx
     ja fail
+%ifndef GPU_TARGET_GFX1201
     call discover_acpi
     call scan_pci
     call read_bar_resources
+%endif
     call report_pci
     ; Allocate 256 KiB DMA block below 4 GiB for USB xHCI keyboard (best-effort)
     mov eax,0xfffff000
@@ -323,7 +334,9 @@ entry:
     say xhci_ready_msg
 .xhci_done:
 %ifndef QWEN35_ENGINE
+%ifndef GPU_TARGET_GFX1201
     call net_stack_init
+%endif
 %endif
     call gpu_probe
     cmp byte [net_up],0
@@ -342,6 +355,7 @@ halt:
     hlt
     jmp halt
 
+%ifndef GPU_TARGET_GFX1201
 ; Check whether current [volume] has MODEL.DAT; if not (e.g. fast 2-disk boot),
 ; scan all EFI SimpleFileSystem handles to find the volume carrying MODEL.DAT.
 find_payload_volume:
@@ -559,6 +573,7 @@ check_model:
     ja fail
     ret
 
+%endif
 %include "crc32.inc"
 
 %include "discovery.inc"
@@ -579,6 +594,10 @@ check_model:
 %include "net/udp_dhcp.inc"
 %include "net/tcp.inc"
 %include "net/http_openai.inc"
+%ifdef GPU_TARGET_GFX1201
+%include "drivers/amd_rdna4/gop.inc"
+%include "drivers/amd_rdna4/rdna4.inc"
+%else
 %include "drivers/nvidia_ga10x/r610_rpc.asm"
 %include "drivers/nvidia_ga10x/radix3.asm"
 %include "drivers/nvidia_ga10x/vbios_fwsec.asm"
@@ -598,6 +617,7 @@ check_model:
 %include "drivers/nvidia_ga10x/ga10x_m3.inc"
 %endif
 %include "tests/shared.inc"
+%endif
 align 4096, db 0
 reloc_page:
     dd data_page,12
@@ -606,10 +626,14 @@ align 4096, db 0
 data_page:
     dq PREFERRED_BASE+entry
 align 8,db 0
+%ifndef GPU_TARGET_GFX1201
 manifest:
 %include "build/manifest.inc"
+%endif
 %include "data.inc"
+%ifndef GPU_TARGET_GFX1201
 %include "build/ga102_blobs.inc"
+%endif
 align 512, db 0
 data_end:
 absolute data_end

@@ -21,6 +21,9 @@ USB_OUT ?= build/llm-asm-$(TARGET)-usb.img
 NVIDIA ?= build/open-gpu-kernel-modules-610.43.02
 NVPROBE := build/nvprobe
 
+ifeq ($(GPU_DRIVER),amd_rdna4)
+include drivers/amd_rdna4/Makefile.inc
+else
 .PHONY: all qwen35-efi iso usb-img media boot verify test-net clean fuzz fuzz-replay nvprobe nvprobe-audit bmnet bmnet-test netprobe netprobe-test bmload test-bmload bmload-test bmb-media bmb-blobs-test bmb bmb-audit bmb-audit-all bmb-sim-m1 bmb-sim-m2 ehsim ehsim-test m3blob m3sim m3hw m3hw-audit m5blob m5sim m5sim-test m5hw m5hw-audit
 
 all: build/BOOTX64.EFI build/libgpu.so
@@ -650,3 +653,4 @@ m5hw-audit: m5blob $(M5SIM_SYNTH)
 	$(MAKE) $(M5HW_AUDIT_EFI) $(call M5HW_BMB_ARGS,$(M5HW_AUDIT_TAG))
 	python3 tests/bmb_audit.py 9 $(M5HW_AUDIT_EFI) --engine $(M5HW_AUDIT_LOAD) --serve-s $(M5HW_SERVE_S) \
 		--blob $(M5B)/m5_blob.bin $(M5B)/m5_blob.elf bm_qwen35_entry
+endif # amd_rdna4

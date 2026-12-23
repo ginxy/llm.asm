@@ -89,4 +89,4 @@ make iso MODEL=/path/to/Qwen3.5-0.8B-Q8_0.gguf TARGET=<your-target>
 ### AMD RDNA 4 (`gfx1201` — Radeon AI PRO R9700, RX 9000)
 - **Flagship path:** [`variants/portable/`](../variants/portable/README.md). Qwen4-35B-A3B UD-Q5_K_XL on the installed AMD driver (HIP/ROCm, Vulkan fallback). Windows has no `/dev/kfd`, and gfx1201 machine code is not the gfx1100 encoding.
 - **Target manifest:** [`targets/amd-rdna4.mk`](targets/amd-rdna4.mk).
-- **Bare metal:** PSP / MES / SDMA cold boot behind `gpu_ops.inc` is still open. Do not expect `BOOTX64.EFI` to bring up an RDNA4 board.
+- **Bare metal** supports [kernel-free boot, the console and Navi 48 discovery](baremetal/drivers/amd_rdna4/README.md). PSP / SMU firmware loading, GPUVM, compute and SDMA queues are still open.

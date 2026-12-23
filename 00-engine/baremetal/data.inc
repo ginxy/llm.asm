@@ -21,14 +21,22 @@ idtr: dw 4095
     dq 0
 font:
 %include "font8x8.inc"
+%ifdef GPU_TARGET_GFX1201
+welcome: db "AMD RDNA 4 EFI x64",13,10,0
+%else
 welcome: db `M0 EFI x64 / boot-device filesystem\r\n`,0
+%endif
 failure: db `M0 ERROR `,0
 survived: db `ExitBootServices OK / private stack GDT IDT CR3 active`,0
 k_retry: db ` stale-key retries=`,0
 k_bdf: db `PCI seg:BDF=`,0
 k_id: db ` device:vendor=`,0
 k_bar: db ` BAR`,0
+%ifdef GPU_TARGET_GFX1201
+k_ga102: db `AMD Navi 48 matches=`,0
+%else
 k_ga102: db `GA102 10de:2204 matches=`,0
+%endif
 k_rsdp: db `ACPI RSDP=`,0
 k_xsdt: db ` XSDT=`,0
 k_mcfg: db ` MCFG=`,0
@@ -57,12 +65,20 @@ k_xcr: db ` XCR0=`,0
 k_high: db `Synthetic 32 GiB BAR final 2 MiB PDE=`,0
 k_glyph: db `GOP high-alias glyph and identity readback OK\r\n`,0
 k_frame: db `Conventional frame write/read PA=`,0
+%ifdef GPU_TARGET_GFX1201
+pass_msg: db `Ring-0 selftest PASS\r\n`,0
+%else
 pass_msg: db `R610 / GMMUv2 / Radix3 selftest PASS\r\n`,0
+%endif
 fail_test: db `selftest FAIL\r\n`,0
 console_ready: db `COM1 RX/TX and GOP console online\r\n`,0
 xhci_ready_msg: db `USB: xHCI HID keyboard ready\r\n`,0
 prompt: db `m0> `,0
+%ifdef GPU_TARGET_GFX1201
+help_msg: db `help memmap pci acpi pat selftest gpu net reboot shutdown\r\n`,0
+%else
 help_msg: db `help memmap pci acpi pat payload selftest gpu net reboot shutdown\r\n`,0
+%endif
 unknown: db `Unknown command\r\n`,0
 k_s5: db `ACPI S5 shutdown\r\n`,0
 no_s5: db `ACPI S5 unavailable\r\n`,0
@@ -76,6 +92,7 @@ c_selftest: db `selftest`,0
 c_gpu: db `gpu`,0
 c_reboot: db `reboot`,0
 c_shutdown: db `shutdown`,0
+%ifndef GPU_TARGET_GFX1201
 k_no_gpu: db `GPU: no GA102 (10de:2204) found\r\n`,0
 k_pci_cmd: db `GA102 PCI_CMD=`,0
 k_gpu_bar0: db `GA102 BAR0=`,0
@@ -218,6 +235,7 @@ gsp_reg_tbl_default_end:
 GSP_REG_TBL_BYTES equ gsp_reg_tbl_default_end - gsp_reg_tbl_default
 k_model: db 'Loaded ASML v2 MODEL.DAT',0
 k_firmware: db 'Loaded R610 ELF GSP.DAT',0
+%endif
 align 8, db 0
 pci_io_guid: dd 0x4cf5b200
     dw 0x68b8,0x4ca5
@@ -235,6 +253,9 @@ k_bad_magic: db 'Payload magic mismatch',13,10,0
 k_bad_read: db 'Premature EOF or oversized file read',13,10,0
 k_radix: db 'R610 .fwimage: 20563 frames, 41 leaf pages, 176128 table bytes, 84226048 image bytes matched',13,10,0
 k_descriptor: db 'EFI descriptor stride=',0
+%ifdef GPU_TARGET_GFX1201
+%include "drivers/amd_rdna4/data.inc"
+%else
 ; --- M2 status strings ---
 k_m2_start: db `M2: Starting Bare-Metal R610 RM + GMMU v2 + SM86 SASS Bring-Up...\r\n`,0
 k_m2_si_ok: db `M2 STATIC_INFO OK fb=`,0
@@ -268,9 +289,11 @@ k_m2_exp:   db ` exp=`,0
 %else
 %include "drivers/nvidia_ga10x/pci_ids.inc"
 %endif
+%endif
 %include "hal/net_pci_ids.inc"
 %include "net/net_data.inc"
 %include "net/web_ui.inc"
+%ifndef GPU_TARGET_GFX1201
 align 256, db 0
 m2_sass_hello:
     S_S2R           R0, SR_TID_X, CTRL_WR(0, 1)
@@ -401,6 +424,7 @@ m3_d_e7:        dq 0.00019841269841269841
 m3_d_e8:        dq 0.00002480158730158730
 m3_d_e9:        dq 0.00000275573192239859
 m3_d_e10:       dq 0.00000027557319223986
+%endif
 ; --- PS/2 US Scancode Set 1 Keymaps (0x00..0x39) ---
 ps2_map_lo:
     db 0,0,'1','2','3','4','5','6','7','8','9','0','-','=',8,0
@@ -412,6 +436,7 @@ ps2_map_hi:
     db 'Q','W','E','R','T','Y','U','I','O','P','{','}',13,0,'A','S'
     db 'D','F','G','H','J','K','L',':','"','~',0,'|','Z','X','C','V'
     db 'B','N','M','<','>','?',0,'*',0,' '
+%ifndef GPU_TARGET_GFX1201
 ; --- M3 Status & Chat UI Strings ---
 k_m3_start:   db `M3: Initializing Bare-Metal Qwen3-0.6B Q8_0 on RTX 3090 (ZERO LINUX)...\r\n`,0
 k_m3_dma_w:   db `M3: Streaming 604 MiB Q8_0 weights -> GDDR6X via 0xC7B5 Copy Engine...\r\n`,0
@@ -439,5 +464,6 @@ k_cmd_help:     db `/help`,0
 k_cmd_shell:    db `/shell`,0
 k_cmd_reboot:   db `/reboot`,0
 k_cmd_shutdown: db `/shutdown`,0
+%endif
 k_version: db ' version=',0
 k_image: db 'DIR64 checked, loaded image base=',0

@@ -466,6 +466,7 @@ ui_set_fg:
     ret
 
 ; ui_enter_chat() -> default header; ui_enter_chat_hdr(rdi = hdr_zstr)
+%ifndef GPU_TARGET_GFX1201
 ui_enter_chat:
     lea rdi,[k_ui_hdr]
 ui_enter_chat_hdr:
@@ -520,6 +521,7 @@ ui_enter_chat_hdr:
     pop rbx
     ret
 
+%endif
 ; Helper: wait up to 15 ms for next COM1 UART RX byte (non-starving RDTSC wait)
 ; Returns al = byte, cf = 1 if received / cf = 0 on timeout
 com1_read_timeout:
@@ -853,6 +855,7 @@ nl:
 ; Restore physical BAR1 -> VRAM 0..256 MiB mapping if GSP-RM rebound BAR1_BLOCK
 ; on a single-GPU bare-metal system whose UEFI GOP framebuffer lives in BAR1.
 gpu_restore_bar1_fb:
+%ifndef GPU_TARGET_GFX1201
     cmp byte [bar1_watch_en],0
     je .ret
     push rax
@@ -888,6 +891,7 @@ gpu_restore_bar1_fb:
     pop rcx
     pop rax
 .ret:
+%endif
     ret
 hex:
     push rbx
@@ -1080,12 +1084,14 @@ guest_test:
     call hex
     call nl
     int3
+%ifndef GPU_TARGET_GFX1201
     call firmware_radix_test
     test eax,eax
     jz .bad
     call shared_selftest
     test eax,eax
     jnz .bad
+%endif
     say pass_msg
     ret
 .bad:
@@ -1094,6 +1100,12 @@ guest_test:
 shell:
     call gpu_restore_bar1_fb
     say prompt
+%ifdef GPU_TARGET_GFX1201
+    lea rdi,[cmdline]
+    mov esi,63
+    call read_line_dual              ; COM1, PS/2 and xHCI
+    test eax,eax
+%else
     xor ebx,ebx
 .read:
     cmp byte [serial_present],0
@@ -1155,6 +1167,7 @@ shell:
     mov byte [rdi+rbx],0
     call nl
     test ebx,ebx
+%endif
     jz shell
 %macro command 2
     lea rsi,[%1]
@@ -1173,7 +1186,9 @@ shell:
     command c_memmap,report_mem
     command c_pci,report_pci
     command c_acpi,report_acpi
+%ifndef GPU_TARGET_GFX1201
     command c_payload,report_payload
+%endif
     command c_pat,report_pat
     command c_selftest,guest_test
     command c_gpu,gpu_probe
@@ -1236,6 +1251,7 @@ poweroff:
 
 ; Software-only DMA rehearsal using actual preloaded image bytes. Allocate
 ; conventional frames once, copy, publish raw addresses and walk back every byte.
+%ifndef GPU_TARGET_GFX1201
 firmware_radix_test:
     mov r12,[payloads+16]
     add r12,[fw_ranges]
@@ -1297,3 +1313,5 @@ firmware_radix_test:
 .bad:
     xor eax,eax
     ret
+
+%endif
