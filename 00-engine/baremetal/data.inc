@@ -27,6 +27,9 @@ welcome: db "AMD RDNA 4 EFI x64",13,10,0
 %else
 welcome: db `M0 EFI x64 / boot-device filesystem\r\n`,0
 %endif
+k_watchdog: db "Firmware watchdog may interrupt long model loads",13,10,0
+k_reset: db "UEFI cold reset",13,10,0
+k_reset_failed: db "No working reset method. Use the system reset button.",13,10,0
 failure: db `M0 ERROR `,0
 survived: db `ExitBootServices OK / private stack GDT IDT CR3 active`,0
 k_retry: db ` stale-key retries=`,0

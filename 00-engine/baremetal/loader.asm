@@ -45,6 +45,14 @@ entry:
     mov [system_table],rdx
     mov rax,[rdx+96]
     mov [bs],rax
+    ; Save the physical runtime entry now. The private page tables retain
+    ; identity mappings for EFI runtime code, data and runtime MMIO.
+    mov rax,[rdx+88]                    ; EFI_SYSTEM_TABLE.RuntimeServices
+    test rax,rax
+    jz .no_reset
+    mov rax,[rax+104]                   ; EFI_RUNTIME_SERVICES.ResetSystem
+    mov [efi_reset_system],rax
+.no_reset:
     ; Detect hypervisor (CPUID.1:ECX[31]) so bare-metal hardware skips VM-only paths
     push rbx
     mov eax,1
@@ -62,6 +70,7 @@ entry:
     jne .skip_conout
 .en_conout:
     mov byte [efi_conout_en],1
+    call nl                             ; start at column zero on the firmware console
 .skip_conout:
     say welcome
     lea rax,[entry]
@@ -72,6 +81,19 @@ entry:
     call hex
     call nl
 %ifndef GPU_TARGET_GFX1201
+%ifndef GPU_TARGET_POLARIS
+    ; A model menu or multi-GiB transfer can outlive the boot manager's
+    ; watchdog. Leave it armed for standalone images with no payloads.
+    xor ecx,ecx
+    xor edx,edx
+    xor esi,esi
+    xor edi,edi
+    boot_call 256                       ; SetWatchdogTimer, zero timeout
+    test rax,rax
+    jns .load_volume
+    say k_watchdog
+.load_volume:
+%endif
     mov rdi,[handle]
     lea rsi,[loaded_guid]
     lea rdx,[protocol]

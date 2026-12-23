@@ -82,7 +82,10 @@ offline network status and the `m0>` prompt. Try `selftest` and then
 Use `--capture` in place of `--interactive` for an automated run with
 PS/2 disabled. It types commands through the USB keyboard, saves
 `build/rdna4-boot.png` and `build/rdna4-test.png` from QEMU's display,
-and checks ACPI shutdown. Requires a PNG-capable QEMU build.
+reboots using the UEFI runtime service, checks for a second shell with USB
+input, then verifies ACPI shutdown. Requires a PNG-capable QEMU build.
+Automated runs log to `build/rdna4-test.log`. Interactive ISO boots use
+a private copy, so a rebuild can safely run alongside the VM.
 
 Testing PCI discovery against a physical R9700 inside a VM requires
 assigning the actual device to the guest, for example with Linux KVM

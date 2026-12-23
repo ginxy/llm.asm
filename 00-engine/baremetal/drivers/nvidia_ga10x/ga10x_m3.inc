@@ -1719,7 +1719,8 @@ ga102_run_m3:
     call str_eq
     test eax,eax
     jz .chk_shut
-    jmp reboot
+    call reboot
+    jmp .chat_lp
 .chk_shut:
     lea rsi,[k_cmd_shutdown]
     lea rdi,[m3_input_buf]

@@ -36,5 +36,5 @@ verify: media
 
 clean:
 	rm -rf build/amd-rdna4
-	rm -f build/rdna4-boot.png build/rdna4-test.png
+	rm -f build/rdna4-boot.png build/rdna4-test.png build/rdna4-test.log
 	rm -f build/amd-rdna4.flags build/rdna4-qemu.log build/llm-asm-amd-rdna4.iso build/llm-asm-amd-rdna4-usb.img

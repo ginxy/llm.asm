@@ -1378,14 +1378,40 @@ show_help:
     say help_msg
     ret
 reboot:
-    mov dx,0x64
-.wait:
-    in al,dx
+    ; Unlike boot services, ResetSystem remains available in physical mode
+    ; after ExitBootServices. It knows how to reset USB-only machines.
+    cmp qword [efi_reset_system],0
+    je .legacy
+    say k_reset
+    mov rax,[efi_reset_system]
+    xor edi,edi                         ; EfiResetCold
+    xor esi,esi                         ; EFI_SUCCESS
+    xor edx,edx                         ; no reset data
+    xor ecx,ecx
+    call efi_call
+.legacy:
+    ; A missing or returning runtime service leaves the old i8042 path.
+    ; An absent controller may read as all ones or stay busy forever.
+    mov ecx,65536
+.poll:
+    in al,0x64
+    cmp al,0xff
+    je .failed
     test al,2
-    jnz .wait
+    jz .pulse
+    pause
+    loop .poll
+    jmp .failed
+.pulse:
     mov al,0xfe
-    out dx,al
-    jmp halt
+    out 0x64,al
+    mov ecx,65536
+.settle:
+    pause
+    loop .settle
+.failed:
+    say k_reset_failed
+    ret
 poweroff:
     cmp byte [have_s5],1
     jne .unsupported

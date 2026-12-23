@@ -2,6 +2,7 @@ idt: resb 4096
 tss: resb 104
 handle: resq 1
 system_table: resq 1
+efi_reset_system: resq 1
 bs: resq 1
 protocol: resq 1
 volume: resq 1

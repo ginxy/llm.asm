@@ -2,6 +2,7 @@
 import argparse
 import json
 import os
+import shutil
 from pathlib import Path
 import subprocess
 import tempfile
@@ -29,6 +30,11 @@ if options.iso:
 elif options.disk:
     drive = f"snapshot=on,file={options.disk}"
 with tempfile.TemporaryDirectory() as tmp:
+    if options.interactive and options.iso:
+        # Keep the running VM independent of later builds on Windows.
+        private_iso = Path(tmp) / "boot.iso"
+        shutil.copyfile(options.iso, private_iso)
+        drive = f"media=cdrom,readonly=on,file={private_iso}"
     if options.vga_fixture:
         # Only in a disposable copy, match QEMU stdvga instead of Navi 48.
         # Exercise GOP handle selection and reject its incompatible PCI BARs
@@ -52,18 +58,19 @@ with tempfile.TemporaryDirectory() as tmp:
     args = ["qemu-system-x86_64", "-machine", machine, "-cpu", "max",
             "-m", "512M", "-bios", str(bios), "-nic", "none",
             "-device", "qemu-xhci", "-device", "usb-kbd",
-            "-monitor", "none", "-no-reboot",
+            "-monitor", "none",
             "-drive", f"format=raw,{drive}"]
-    log = Path("build/rdna4-qemu.log")
     if options.interactive:
+        log = Path("build/rdna4-qemu.log")
         subprocess.run(args + ["-serial", f"file:{log}"], check=True)
         raise SystemExit
+    log = Path("build/rdna4-test.log")
     if options.capture:
         args.extend(["-display", "none", "-serial", f"file:{log}", "-qmp", "stdio"])
         output = Path(tmp) / "qmp.log"
         log.write_bytes(b"")
     else:
-        args.extend(["-display", "none", "-serial", "stdio"])
+        args.extend(["-display", "none", "-serial", "stdio", "-no-reboot"])
         output = log
     with output.open("wb") as out, subprocess.Popen(args, stdin=subprocess.PIPE, stdout=out,
                                                     stderr=subprocess.STDOUT) as proc:
@@ -92,10 +99,10 @@ with tempfile.TemporaryDirectory() as tmp:
                 time.sleep(0.1)
             raise RuntimeError(output.read_text(errors="replace")[-1000:])
 
-        def wait_for(marker):
-            deadline = time.monotonic() + 45
+        def wait_for(marker, start=0, timeout=45):
+            deadline = time.monotonic() + timeout
             while time.monotonic() < deadline:
-                transcript = log.read_bytes()
+                transcript = log.read_bytes()[start:]
                 if marker in transcript:
                     return
                 if proc.poll() is not None or b"M0 ERROR" in transcript:
@@ -120,8 +127,16 @@ with tempfile.TemporaryDirectory() as tmp:
             wait_for(b"CS=0000000000000008")
             if options.capture:
                 capture("rdna4-test.png")
+                # A reset must reach a fresh shell even without an i8042.
+                offset = log.stat().st_size
+                type_line("reboot")
+                wait_for(b"UEFI cold reset", offset)
+                wait_for(b"AMD RDNA 4 EFI x64", offset)
+                wait_for(b"ExitBootServices OK / private stack GDT IDT CR3 active", offset)
+                wait_for(b"USB: xHCI HID input ready", offset)
+                wait_for(b"m0> ", offset)
                 type_line("shutdown")
-                wait_for(b"ACPI S5 shutdown")
+                wait_for(b"ACPI S5 shutdown", offset)
                 if proc.wait(timeout=10):
                     raise RuntimeError("QEMU shutdown failed")
             print("RDNA4 Q35 boot PASS", drive)
