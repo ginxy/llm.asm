@@ -1,14 +1,14 @@
 """Boot the standalone RDNA4 image on Q35/TCG without a passthrough GPU."""
 import argparse
 import json
-import os
 import shutil
 from pathlib import Path
 import subprocess
 import tempfile
 import time
 
-code = Path(os.environ.get("OVMF_CODE", "/usr/share/OVMF/OVMF_CODE_4M.fd"))
+from rdna4_vm import qemu_args
+
 parser = argparse.ArgumentParser()
 media = parser.add_mutually_exclusive_group()
 media.add_argument("--disk", type=Path)
@@ -57,20 +57,7 @@ with tempfile.TemporaryDirectory() as tmp:
         (target / efi).write_bytes(image.replace(pci, bytes.fromhex("3412111100000000")))
         drive = f"file=fat:rw:{target}"
         expected = b"Invalid AMD BAR0/BAR5 resources"
-    bios = Path(tmp) / "bios.fd"
-    rom = code.read_bytes()
-    if len(rom) not in (3653632, 4194304):
-        raise ValueError("OVMF_CODE must point to the 4 MiB OVMF build")
-    bios.write_bytes(b"\xff" * (4194304 - len(rom)) + rom)
-    # With PS/2 disabled, successful typing proves the xHCI path works.
-    machine = "q35,accel=tcg" + (",i8042=off" if options.capture else "")
-    args = ["qemu-system-x86_64", "-machine", machine, "-cpu", "max",
-            "-m", "512M", "-bios", str(bios), "-nic", "none",
-            "-device", "qemu-xhci", "-device", "usb-kbd",
-            "-monitor", "none",
-            "-drive", f"format=raw,{drive}"]
-    if options.interactive and os.name == "nt":
-        args += ["-display", "sdl,gl=off"]
+    args = qemu_args(tmp, drive, options.interactive, options.capture)
     if options.host_hip:
         from rdna4_host import run_vm
         run_vm(args + ["-name", "R9700 - Windows host tests"], options.interactive, options.model_test)

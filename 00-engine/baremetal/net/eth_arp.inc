@@ -720,10 +720,12 @@ net_poll:
     push r14
     push r15
     call net_poll_rx_only
+%ifndef RDNA_AGENT
     call net_tcp_tick
     cmp byte [net_in_infer],0
     jne .done
     call net_tcp_dispatch_http
+%endif
 .done:
     pop r15
     pop r14
@@ -785,6 +787,7 @@ net_print_status:
     call puts
     call nl
 
+%ifndef RDNA_AGENT
     cmp byte [http_token],0
     je .no_token
     say k_net_token
@@ -794,15 +797,18 @@ net_print_status:
     say k_net_no_token
 .token_end:
     call nl
+%endif
     say k_net_st_rx
     mov rax,[net_rx_pkts]
     call print_dec
     say k_net_st_tx
     mov rax,[net_tx_pkts]
     call print_dec
+%ifndef RDNA_AGENT
     say k_net_st_http
     mov rax,[http_req_count]
     call print_dec
+%endif
     call nl
     pop rbx
     ret
@@ -837,7 +843,9 @@ net_stack_init:
     ret
 
 .nic_ok:
+%ifndef RDNA_AGENT
     call http_init_token
+%endif
 
     ; Zero ARP table
     lea rdi,[net_arp_table]

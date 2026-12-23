@@ -60,7 +60,14 @@ resources: resq 1
 pci_location: resq 4
 gop_owner: resq 1
 high_assigned: resq 1
+%ifdef RDNA_AGENT
+cmdline: resb 256
+agent_id: resb 8
+agent_budget: resb 1
+agent_response: resb 1038             ; tag + verb + text + integrity trailer + NUL
+%else
 cmdline: resb 64
+%endif
 reserve_align 16
 resb 16384
 exception_top:

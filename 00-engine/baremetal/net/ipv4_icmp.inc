@@ -192,8 +192,10 @@ net_ipv4_rx:
     je .do_icmp
     cmp ecx,IP_PROTO_UDP
     je .do_udp
+%ifndef RDNA_AGENT
     cmp ecx,IP_PROTO_TCP
     je .do_tcp
+%endif
     jmp .done
 
 .do_icmp:

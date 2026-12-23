@@ -11,8 +11,13 @@ k_net_st_mac:    db `] MAC=`,0
 k_net_st_link:   db ` link=`,0
 k_net_up:        db `UP`,0
 k_net_down:      db `DOWN`,0
+%ifdef RDNA_AGENT
+k_net_st_ip:     db 'NET: IPv4=',0
+k_net_st_port:   db '  GW=',0
+%else
 k_net_st_ip:     db `NET: http://`,0
 k_net_st_port:   db `:8080/  GW=`,0
+%endif
 k_net_st_gw:     db ``,0
 k_net_dhcp_tag:  db ` (DHCP)`,0
 k_net_stat_tag:  db ` (STATIC)`,0

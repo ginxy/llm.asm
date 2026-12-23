@@ -95,6 +95,11 @@ help_msg: db 'help memmap pci acpi pat selftest gpu net reboot shutdown'
 %ifdef RDNA_HOST_HIP
     db ' infer'
 %endif
+%ifdef RDNA_AGENT
+    db 13,10,'Local assistant via COM1 / no GPU initialization',13,10
+    db 'ask <question>   diag [issue]   status   model   forget',13,10
+    db 'docs gpu | docs nic   (requires online companion option)'
+%endif
     db 13,10,0
 %else
 help_msg: db `help memmap pci acpi pat payload selftest gpu net reboot shutdown\r\n`,0

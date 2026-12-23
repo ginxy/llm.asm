@@ -71,3 +71,15 @@ hip-iso:
 
 hip-verify: hip-iso
 	$(PYTHON) tests/rdna4_boot.py --host-hip
+
+# Independent local assistant. Each new image must boot with and without a NIC.
+.PHONY: agent agent-verify agent-live-test
+agent:
+	$(PYTHON) agent/build.py
+
+agent-verify:
+	$(PYTHON) agent/test_companion.py
+	$(PYTHON) agent/build.py
+
+agent-live-test: agent-verify
+	$(PYTHON) agent/run.py --live-test

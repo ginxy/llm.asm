@@ -15,6 +15,13 @@ image](#r9700-compute-experiment) adds a native first-dispatch test.
 **Physical cold boot and native GPU submission are unverified.** No AMD
 EFI image here loads model weights or generates tokens.
 
+The separate [local assistant](../../agent/README.md) image adds interactive
+`ask` and read-only `diag` commands over COM1. The companion runs the model
+and can review a captured boot log after shutdown. Build it with
+`make TARGET=amd-rdna4 agent-verify` from `00-engine/baremetal`. The
+assistant runs in QEMU with or without Ethernet and leaves GPU initialization
+disabled.
+
 The [Windows HIP test](#test-the-r9700-from-qemu-on-windows) boots a third
 image in QEMU. Its guest runs the Ring-0 shell without an OS kernel. The
 host OS and AMD driver execute the two GPU programs on the physical card.

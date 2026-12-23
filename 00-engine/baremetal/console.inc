@@ -1268,7 +1268,11 @@ shell:
     say prompt
 %ifdef GPU_TARGET_GFX1201
     lea rdi,[cmdline]
+%ifdef RDNA_AGENT
+    mov esi,255
+%else
     mov esi,63
+%endif
     call read_line_dual              ; COM1, PS/2 and xHCI
     test eax,eax
 %else
@@ -1349,6 +1353,22 @@ shell:
     jmp shell
 %%next:
 %endmacro
+%ifdef RDNA_AGENT
+    cmp dword [cmdline],'ask '
+    je agent_request
+    cmp dword [cmdline],'docs'
+    je agent_request
+    cmp dword [cmdline],'diag'
+    jne .regular
+    cmp byte [cmdline+4],0
+    je agent_request
+    cmp byte [cmdline+4],' '
+    je agent_request
+.regular:
+    command c_forget,agent_exchange
+    command c_model,agent_exchange
+    command c_status,agent_status
+%endif
     command c_help,show_help
     command c_memmap,report_mem
     command c_pci,report_pci

@@ -27,7 +27,12 @@ rdna_console_init:
     ret
 
 %include "drivers/amd_rdna4/discovery.inc"
-%ifdef RDNA_HOST_HIP
+%ifdef RDNA_AGENT
+%ifdef RDNA_TEST_COMMANDS
+    %error Agent and compute targets must remain separate
+%endif
+%include "drivers/amd_rdna4/agent.inc"
+%elifdef RDNA_HOST_HIP
 %ifdef RDNA_COMPUTE
     %error Host HIP and native compute are separate images
 %endif

@@ -40,11 +40,14 @@ Also check out [**`alesha-pro/weird-silicon`**](https://github.com/alesha-pro/we
 
 [Prepare a physical R9700 boot stick](R9700_USB_BOOT.md) &middot; [Design a compact AMD inference appliance](AMD_AI_APPLIANCE.md)
 
+**[Try the local diagnostic assistant](00-engine/baremetal/agent/README.md)** from the Ring-0 console. From `00-engine/baremetal`, run `python agent/build.py` and launch [start-rdna4-agent.cmd](00-engine/baremetal/start-rdna4-agent.cmd) or `python agent/run.py --auto`. With a local llama.cpp server on port 18080, the assistant checks boot status and can choose a read-only follow-up report. Try `diag Which network adapter did you find?` or `ask Why is the GPU missing?`. The model runs on the companion PC over serial. No GPU initialization or USB drive is required.
+
 **QEMU boots the AMD image directly from UEFI into the assembly shell.** After `ExitBootServices`, the guest uses its own CPU page tables, interrupt handlers and keyboard driver. There is no Linux or Windows kernel in the guest. QEMU itself runs on the host OS.
 
 | Test | Where the work runs | Verified result |
 | --- | --- | --- |
 | [UEFI boot and `selftest`](00-engine/baremetal/drivers/amd_rdna4/README.md#see-the-boot-screen-in-a-virtual-machine) | QEMU virtual CPU and VGA | Ring-0 shell, keyboard, reboot and shutdown passed. |
+| [Interactive assistant](00-engine/baremetal/agent/README.md) | QEMU guest via COM1 to a local llama.cpp server | `cascade-long` selected the PCI report, distinguished the e1000 and offline runs, and answered `17 + 25` correctly in both. |
 | [QEMU with Windows HIP](00-engine/baremetal/drivers/amd_rdna4/README.md#test-the-r9700-from-qemu-on-windows) | The guest requests two tests. A Windows helper submits them to the physical R9700 through the AMD driver. | All 1,024 integers matched. Maximum RMSNorm error was 7.87e-8 across 1,024 floats. |
 | [QEMU `infer` command](00-engine/baremetal/drivers/amd_rdna4/README.md#test-hosted-model-inference) | The guest sends a fixed prompt to the active local model. The tested Windows llama.cpp server used Vulkan with some weights on the CPU. | Qwen4 and Nemotron Labs Cascade 3 both returned `42` for `17 + 25`. The host log identifies the active model. |
 | [Standalone R9700 test](00-engine/baremetal/drivers/amd_rdna4/README.md#physical-test-sequence) | The experimental EFI attempts to initialize the card and submit the two tests itself. | Simulated device tests passed. Physical cold boot and GPU execution remain unverified. |
