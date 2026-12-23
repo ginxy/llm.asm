@@ -1,5 +1,31 @@
 ; Navi 48 after ExitBootServices. Use only firmware-assigned resources
 ; mapped by build_tables. No PCI reprogramming, GPU reset or DMA.
+; The shared large font leaves room for 64 columns at 1056 pixels.
+rdna_console_init:
+    mov dword [background],0x000a0f18
+    cmp dword [width],1056
+    jb .title
+    cmp dword [height],480
+    jb .title
+    mov byte [font_scale],2
+    mov dword [cursor_x],16
+    mov dword [cursor_y],16
+.title:
+    mov eax,[foreground]
+    push rax
+    cmp dword [pixel_format],2
+    je .print
+    mov dword [foreground],0x0066dddd
+    cmp dword [pixel_format],1
+    je .print
+    mov dword [foreground],0x00dddd66
+.print:
+    say rdna_title
+    pop rax
+    mov [foreground],eax
+    say rdna_ready
+    ret
+
 gpu_probe:
     say rdna_banner
     mov r12,[gpu_pci_record]

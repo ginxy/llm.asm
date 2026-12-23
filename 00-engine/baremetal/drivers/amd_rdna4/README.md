@@ -14,6 +14,11 @@ with the NVIDIA inference OS.
 
 ## Build from 00-engine/baremetal
 
+For both the standalone EFI and the separate Linux KFD engine, use
+`make -C 00-engine TARGET=amd-rdna4` from the repository root on Linux.
+Both files go into `00-engine/bin/amd-rdna4/`. For the EFI alone, use
+the commands below from `00-engine/baremetal`.
+
 NASM 2.16+, GNU Make and Bash are enough to build the EFI executable.
 
 ```sh
@@ -58,6 +63,32 @@ The QEMU tests use standard VGA. One test matches that adapter in a private
 copy to exercise GOP enumeration and rejection of incompatible BARs. The
 Unicorn tests run the driver's assembly on synthetic, read-only PCI, MMIO and
 32 GiB VRAM aperture fixtures. Neither test drives a physical Radeon.
+
+## See the boot screen in a virtual machine
+
+From `00-engine/baremetal`, after building the ISO, run
+
+```sh
+python tests/rdna4_boot.py --iso build/llm-asm-amd-rdna4.iso --interactive
+```
+
+On Windows, put the QEMU directory on PATH and set `$env:OVMF_CODE` to
+the bundled `share/edk2-x86_64-code.fd`. This uses a fresh firmware image
+and emulated USB keyboard. No physical disk or GPU is attached. A normal
+boot shows the Ring-0 banner, USB status, a missing Navi 48 message,
+offline network status and the `m0>` prompt. Try `selftest` and then
+`shutdown`. The serial log goes to `build/rdna4-qemu.log`.
+
+Use `--capture` in place of `--interactive` for an automated run with
+PS/2 disabled. It types commands through the USB keyboard, saves
+`build/rdna4-boot.png` and `build/rdna4-test.png` from QEMU's display,
+and checks ACPI shutdown. Requires a PNG-capable QEMU build.
+
+Testing PCI discovery against a physical R9700 inside a VM requires
+assigning the actual device to the guest, for example with Linux KVM
+and VFIO on a dedicated host. Firmware, PCI resource allocation and
+device power state can differ from a physical power-on. A full cold
+boot still needs the machine's own UEFI and a powered-off start.
 
 ## On a dedicated machine
 

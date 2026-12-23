@@ -1,5 +1,6 @@
 """Boot the standalone RDNA4 image on Q35/TCG without a passthrough GPU."""
 import argparse
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -12,7 +13,14 @@ media = parser.add_mutually_exclusive_group()
 media.add_argument("--disk", type=Path)
 media.add_argument("--iso", type=Path)
 media.add_argument("--vga-fixture", action="store_true")
+mode = parser.add_mutually_exclusive_group()
+mode.add_argument("--capture", action="store_true",
+                  help="Test via emulated USB only and capture boot and self-test screenshots")
+mode.add_argument("--interactive", action="store_true",
+                  help="Open the graphical console with a USB keyboard and wait for shutdown")
 options = parser.parse_args()
+if (options.interactive or options.capture) and options.vga_fixture:
+    parser.error("the VGA fixture is for automated testing only")
 esp = Path("build/amd-rdna4")
 drive = f"file=fat:rw:{esp}"
 expected = b"No supported AMD Navi 48 display controller"
@@ -39,13 +47,51 @@ with tempfile.TemporaryDirectory() as tmp:
     if len(rom) not in (3653632, 4194304):
         raise ValueError("OVMF_CODE must point to the 4 MiB OVMF build")
     bios.write_bytes(b"\xff" * (4194304 - len(rom)) + rom)
-    args = ["qemu-system-x86_64", "-machine", "q35,accel=tcg", "-cpu", "max",
-            "-m", "512M", "-bios", str(bios), "-display", "none", "-nic", "none",
-            "-serial", "stdio", "-monitor", "none", "-no-reboot",
+    # With PS/2 disabled, successful typing proves the xHCI path works.
+    machine = "q35,accel=tcg" + (",i8042=off" if options.capture else "")
+    args = ["qemu-system-x86_64", "-machine", machine, "-cpu", "max",
+            "-m", "512M", "-bios", str(bios), "-nic", "none",
+            "-device", "qemu-xhci", "-device", "usb-kbd",
+            "-monitor", "none", "-no-reboot",
             "-drive", f"format=raw,{drive}"]
     log = Path("build/rdna4-qemu.log")
-    with log.open("wb") as out, subprocess.Popen(args, stdin=subprocess.PIPE, stdout=out,
-                                                 stderr=subprocess.STDOUT) as proc:
+    if options.interactive:
+        subprocess.run(args + ["-serial", f"file:{log}"], check=True)
+        raise SystemExit
+    if options.capture:
+        args.extend(["-display", "none", "-serial", f"file:{log}", "-qmp", "stdio"])
+        output = Path(tmp) / "qmp.log"
+        log.write_bytes(b"")
+    else:
+        args.extend(["-display", "none", "-serial", "stdio"])
+        output = log
+    with output.open("wb") as out, subprocess.Popen(args, stdin=subprocess.PIPE, stdout=out,
+                                                    stderr=subprocess.STDOUT) as proc:
+        def qmp(command, **params):
+            request = {"execute": command, "arguments": params}
+            proc.stdin.write(json.dumps(request).encode() + b"\n")
+            proc.stdin.flush()
+
+        def type_line(line):
+            if options.capture:
+                for key in [*line, "ret"]:
+                    qmp("send-key", keys=[{"type": "qcode", "data": key}], **{"hold-time": 55})
+                    time.sleep(0.14)
+            else:
+                proc.stdin.write(line.encode() + b"\n")
+                proc.stdin.flush()
+
+        def capture(name):
+            path = Path(tmp) / name
+            time.sleep(0.3)  # allow the emulated VGA to refresh
+            qmp("screendump", filename=str(path), format="png")
+            for _ in range(50):
+                if path.exists() and path.read_bytes().endswith(b"IEND\xaeB\x60\x82"):
+                    (log.parent / name).write_bytes(path.read_bytes())
+                    return
+                time.sleep(0.1)
+            raise RuntimeError(output.read_text(errors="replace")[-1000:])
+
         def wait_for(marker):
             deadline = time.monotonic() + 45
             while time.monotonic() < deadline:
@@ -60,16 +106,24 @@ with tempfile.TemporaryDirectory() as tmp:
         try:
             wait_for(b"m0> ")
             wait_for(b"ExitBootServices OK / private stack GDT IDT CR3 active")
+            wait_for(b"USB: xHCI HID input ready")
             wait_for(expected)
             if options.vga_fixture:
                 wait_for(b"GOP owner=0000000000000008")
-            proc.stdin.write(b"help\n")
-            proc.stdin.flush()
-            wait_for(b"help memmap pci acpi pat selftest gpu net reboot shutdown")
-            proc.stdin.write(b"selftest\n")
-            proc.stdin.flush()
+            if options.capture:
+                qmp("qmp_capabilities")
+                capture("rdna4-boot.png")
+            type_line("help")
+            wait_for(b"m0> help\r\nhelp memmap pci acpi pat selftest gpu net reboot shutdown")
+            type_line("selftest")
             wait_for(b"Ring-0 selftest PASS")
             wait_for(b"CS=0000000000000008")
+            if options.capture:
+                capture("rdna4-test.png")
+                type_line("shutdown")
+                wait_for(b"ACPI S5 shutdown")
+                if proc.wait(timeout=10):
+                    raise RuntimeError("QEMU shutdown failed")
             print("RDNA4 Q35 boot PASS", drive)
         finally:
             proc.kill()

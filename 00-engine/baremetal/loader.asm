@@ -4,6 +4,7 @@
 %define WC_BITS 0x80
 %define HIGH_TEST 0x0000123400000000
 %define HIGH_FB 0x0000222200000000
+%define Q35_PLE_VA 0x0000333300000000   ; PLE table loaded in pieces is mapped here, contiguous
 
 ; rax = firmware function, remaining arguments in SysV order.
 efi_call:
@@ -89,6 +90,8 @@ entry:
     checked
 %ifdef QWEN35_ENGINE
     call load_qwen35_payloads
+%elifdef GPU_TARGET_POLARIS
+    ; Polaris M2 needs no ESP payloads: RLC/MEC microcode is linked into the image.
 %else
     call find_payload_volume
     lea r12,[manifest]
@@ -234,17 +237,34 @@ entry:
     cmp rax,rcx
     ja fail
 %ifndef GPU_TARGET_GFX1201
+%ifdef GPU_TARGET_POLARIS
+    ; Real boards rarely have COM1 wired: draw the log on the GOP from here on,
+    ; so pre-ExitBootServices failures are visible too.
+    call clear_screen
+    mov byte [draw_enabled],1
+    say welcome
+%endif
     call discover_acpi
     call scan_pci
     call read_bar_resources
 %endif
     call report_pci
-    ; Allocate 256 KiB DMA block below 4 GiB for USB xHCI keyboard (best-effort)
+%ifdef GPU_TARGET_POLARIS
+    call pol_fixup_bar_lengths
+    ; Coherent CPU+GPU sysmem pool (identity-mapped WB, GPU VA == PA via AGP)
+    xor edi,edi                         ; AllocateAnyPages
+    mov esi,2                           ; EfiLoaderData
+    mov edx,POL_SYSPOOL_PAGES
+    lea rcx,[pol_sys_pa]
+    boot_call 40
+    checked
+%endif
+    ; Allocate the xHCI keyboard DMA block below 4 GiB (best-effort)
     mov eax,0xfffff000
     mov [xhci_dma_pa],rax
     mov edi,1                           ; AllocateMaxAddress (< 4 GiB)
     mov esi,2                           ; EfiLoaderData
-    mov edx,64                          ; 64 pages = 256 KiB
+    mov edx,xhci_dma_pages              ; rings/contexts + up to 1023 scratchpad pages
     lea rcx,[xhci_dma_pa]
     boot_call 40
     test rax,rax
@@ -325,8 +345,13 @@ entry:
     call report_acpi
     call report_gop
     call init_allocator
+%ifndef GPU_TARGET_POLARIS
     call clear_screen
+%endif
     mov byte [draw_enabled],1
+%ifdef GPU_TARGET_GFX1201
+    call rdna_console_init
+%endif
     say console_ready
     call xhci_kbd_init
     cmp byte [xhci_active],0
@@ -343,6 +368,11 @@ entry:
     jne .enter_shell
     call net_stack_init
 .enter_shell:
+%ifdef GPU_TARGET_GFX1201
+    call nl
+    call show_help
+    call nl
+%endif
     jmp shell
 fail:
     push rax
@@ -579,6 +609,7 @@ check_model:
 %include "discovery.inc"
 %include "runtime.inc"
 %include "console.inc"
+%include "mouse.inc"
 %include "drivers/usb_xhci/xhci_kbd.inc"
 %define GUEST 1
 %include "hal/gpu_ops.inc"
@@ -593,6 +624,7 @@ check_model:
 %include "net/ipv4_icmp.inc"
 %include "net/udp_dhcp.inc"
 %include "net/tcp.inc"
+%define HTTP_HAS_FB 1
 %include "net/http_openai.inc"
 %ifdef GPU_TARGET_GFX1201
 %include "drivers/amd_rdna4/gop.inc"
@@ -602,6 +634,9 @@ check_model:
 %include "drivers/nvidia_ga10x/radix3.asm"
 %include "drivers/nvidia_ga10x/vbios_fwsec.asm"
 %include "drivers/nvidia_ga10x/gmmu_v2.asm"
+%ifdef GPU_TARGET_POLARIS
+%include "drivers/amd_polaris10/polaris_m2.inc"
+%else
 %include "drivers/nvidia_ga10x/ga10x_probe.inc"
 %include "drivers/nvidia_ga10x/ga10x_m1.inc"
 %include "drivers/nvidia_ga10x/ga10x_m2.inc"
@@ -616,6 +651,7 @@ check_model:
 %else
 %include "drivers/nvidia_ga10x/ga10x_m3.inc"
 %endif
+%endif
 %include "tests/shared.inc"
 %endif
 align 4096, db 0
@@ -628,11 +664,15 @@ data_page:
 align 8,db 0
 %ifndef GPU_TARGET_GFX1201
 manifest:
+%ifndef GPU_TARGET_POLARIS
 %include "build/manifest.inc"
+%endif
 %endif
 %include "data.inc"
 %ifndef GPU_TARGET_GFX1201
+%ifndef GPU_TARGET_POLARIS
 %include "build/ga102_blobs.inc"
+%endif
 %endif
 align 512, db 0
 data_end:

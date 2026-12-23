@@ -1,6 +1,6 @@
 # `llm.asm` Multi-Variant Deployment Suite (AMD Priority · NVIDIA · Raspberry Pi)
 
-Upstream [`alesha-pro/llm.asm`](../README.md) boots bare-metal UEFI Ring-0 assembly strictly on **NVIDIA Ampere/Ada (`sm86`/`sm89`)**, and includes Linux-static `/dev/kfd` dense Qwen3 engines for **AMD RDNA2/RDNA3 (`gfx1032`/`gfx1100`)**.
+The [assembly engine](../00-engine/README.md) includes NVIDIA UEFI inference, AMD Polaris bring-up and Linux KFD engines for RDNA 2, 3 and 4. This fork also provides a [Navi 48 UEFI console](../00-engine/baremetal/drivers/amd_rdna4/README.md) for the Radeon AI PRO R9700 and RX 9070 series.
 
 This `variants/` suite evolves `llm.asm` into a clean, easy-to-deploy, high-performance system that runs **`Qwen4-35B-A3B`** on **AMD GPUs (priority — including RDNA 4 `gfx1201` Radeon AI PRO R9700)**, **NVIDIA GPUs**, **headless Linux appliances**, and **Raspberry Pi / small devices**. A larger file is accepted only when the whole shard set fits in VRAM plus RAM, minus 8 GiB. The stronger Dec 2026 weights do not.
 
@@ -14,7 +14,7 @@ This `variants/` suite evolves `llm.asm` into a clean, easy-to-deploy, high-perf
 | **2 · Portable `llm.asm` OS Shell** | [`variants/os-shell/`](os-shell/README.md) | Runs on the GPU box OR any small client (Pi / laptop / browser) | Zero-dependency Python 3 stdlib split-pane OS (Chat + `nvtop` HUD + 16-slot App FS + Sandboxed Live Canvas + Agent Tools) | `.\variants\portable\deploy.ps1 -WithOsUi` | Authentic `llm.asm` self-evolving OS experience on any AMD/NVIDIA GPU |
 | **3 · Raspberry Pi & Small Devices** | [`variants/rpi-appliance/`](rpi-appliance/README.md) | Raspberry Pi 4/5, ARM64 SBCs, mini-PCs | **3A:** Pi Thin-OS Kiosk + LAN GPU · **3B:** Multi-GPU `ggml-rpc` cluster · **3C:** refuses a local small model and points at the GPU host | `python3 variants/portable/pi_client.py --host <ip>` or `install-rpi-thin-os.sh` | Putting the OS on a silent Pi while cheap AMD GPU(s) do the heavy lifting over LAN |
 | **4 · Headless Linux Appliance** | [`variants/appliance/`](appliance/README.md) | Dedicated headless Linux box with AMD/NVIDIA GPU | Docker Compose (`amd-rocm`, `amd-vulkan`, `nvidia-cuda`) or bare `systemd` | `docker compose -f variants/appliance/docker-compose.yml --profile amd-rocm up -d` | Zero-desktop dedicated AI server appliance |
-| **5 · Native `00-engine` ASM** | [`00-engine/kernels/`](../00-engine/kernels/README.md) | Linux `amdkfd` (`gfx1032`/`gfx1100`) & NVIDIA UEFI (`sm86`/`sm89`) | Pure x86-64 NASM + hand-assembled GPU ISA | `make -C 00-engine/kernels/gfx1100` | Upstream bare-metal / zero-libc native assembly R&D |
+| **5 · Native `00-engine` ASM** | [`00-engine/kernels/`](../00-engine/kernels/README.md) | Linux `amdkfd` (`gfx1032`/`gfx1100`/`gfx1201`), NVIDIA UEFI and AMD UEFI diagnostics | Pure x86-64 NASM + hand-assembled GPU ISA | `make -C 00-engine/kernels/gfx1100` | Upstream bare-metal / zero-libc native assembly R&D |
 
 ---
 

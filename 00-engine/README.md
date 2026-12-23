@@ -56,7 +56,8 @@ cd 00-engine
 make iso MODEL=/path/to/Qwen3.5-35B-A3B-Q4_K_M.gguf TARGET=nvidia-ga10x OUT=llm-asm-35b.iso
 
 # Flash to USB or attach as UEFI CD-ROM in Proxmox / QEMU (OVMF + VFIO GPU passthrough):
-#   - Machine: q35, BIOS: OVMF (UEFI), RAM: >= 1.5x GGUF size (32 GiB for 35B-A3B)
+#   - Machine: q35, BIOS: OVMF (UEFI), RAM: GGUF size + PLE shard size + ~0.5 GiB (32 GiB is fine for Qwen3.5-35B-A3B;
+#     Qwen4-35B-A3B + PLE needs ~30.4 GiB usable, see "System RAM" in the top-level README)
 #   - Display: standard VGA/GOP (1280x800) + optional COM1 serial console
 #   - Context length auto-scales (64K -> 32K -> 16K -> 8K -> 4K) to your GPU's real free VRAM!
 ```
@@ -151,9 +152,11 @@ curl -N http://127.0.0.1:8080/v1/chat/completions \
 | `nvidia-ga10x` | **RTX 3090 / 3090 Ti / 3080 Ti / 3080 / 3070 Ti / 3070 / 3060 Ti / 3060 / A40 / A4000–A6000** | `sm86` | Verified (RTX 3090) | Verified (RTX 3090) | **Production** |
 | `nvidia-ad10x` | **RTX 4090 / 4080 / 4070 / L40S** | `sm89` | Verified (RTX 4090) | SM86 pack (binary-compatible) | **Bare-metal verified on RTX 4090; other SKUs help wanted** |
 | `nvidia-gk210` | **Tesla K80** | `sm37` | — | — (kernel pack and host programs build; no driver path yet) | **In progress** ([`kernels/sm37/`](kernels/sm37/README.md)) |
-| `nvidia-gb20x` | **RTX 5090 / 5080** | `sm120` | — | Verified (RTX 5090, `asm-llm-gpu`) | **Bare-metal Help Wanted** |
-| `amd-rdna3` | **RX 7900 XTX / XT (`gfx1100`)** | `rdna3` | — | — | **Help Wanted** |
+| `nvidia-gb20x` | **RTX 5090 / 5090 Laptop / 5080** | `sm120` | Verified (RTX 5090: Qwen3.5-35B-A3B serving, [M5](PORTING_SM120.md)) | Verified (RTX 5090: `asm-llm-gpu`, `qwen35`; RTX 5090 Laptop: `qwen35` with Qwen3.5 and Qwen4) | **Verified on RTX 5090 and 5090 Laptop** ([`PORTING_SM120.md`](PORTING_SM120.md)); bare-metal on the Laptop GPU and the RTX 5080 untested |
+| `amd-rdna3` | **RX 7900 XTX / XT (`gfx1100`)** | `rdna3` | — | Verified (RX 7900 XTX: dense Qwen3 and Qwen4-35B-A3B, [`kernels/gfx1100/`](kernels/gfx1100/README.md)) | **Bare-metal Help Wanted** |
 | `intel-xe` | **Intel Arc (`Xe-HPG`)** | `xe` | — | — | **Help Wanted** |
 
-Want to boot `llm.asm` on your RTX 4090, RTX 5090, AMD RDNA3, or Intel Arc?  
+For **AMD Radeon AI PRO R9700** on Linux, build the standalone [`gfx1201` dense Qwen3 engine](kernels/gfx1201/README.md) with `make -C kernels/gfx1201` from this directory. It runs on one GPU through KFD.
+
+Want to boot `llm.asm` on your RTX 4090, AMD RDNA3, or Intel Arc?  
 Read **[`PORTING_GPU.md`](PORTING_GPU.md)** — adding a new GPU family only requires implementing 1 target manifest, 8 HAL functions in `baremetal/drivers/<vendor_arch>/`, and an ISA kernel pack under `kernels/<isa>/`. The entire UEFI boot loader, >4 GiB BlockIO GGUF streamer, auto-VRAM context sizer, and `1280x800` TUI + `nvtop` HUD work out of the box.

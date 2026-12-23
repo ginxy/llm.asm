@@ -81,12 +81,15 @@ make iso MODEL=/path/to/Qwen3.5-0.8B-Q8_0.gguf TARGET=<your-target>
 - **Boot & GSP:** Uses **GSP-FMC** (direct RISC-V boot on GSP without SEC2 `BooterLoad`), compute class `0xCEC0` (`BLACKWELL_COMPUTE_B`; `0xCD97` is the 3D class), copy class `0xCAB5`, and QMD v05_00.
 - **ISA (`SM120`):** New Blackwell SASS encodings + warp-level `mma.sync` FP4/FP6/FP8 Tensor Core instructions (`tcgen05` is `sm_100a`/`sm_103a` only). Linux-static port: [`PORTING_SM120.md`](PORTING_SM120.md).
 
+### AMD Polaris (`gfx803` — RX 470/480/570/580/590) — Bare-Metal M2 Bring-Up
+- `make TARGET=amd-polaris10` builds `BOOTX64.EFI` with [`baremetal/drivers/amd_polaris10/`](baremetal/drivers/amd_polaris10/): SMC firmware start + SMU `LoadUcodes` (RLC/CE/PFP/ME/MEC/SDMA via a VRAM TOC), one MEC HQD programmed through `SRBM_GFX_CNTL` with a BAR2 doorbell, PM4 `DISPATCH_DIRECT` of a hand-encoded GCN3 smoke kernel. **M2 PASS on a real RX 580**, plus M2b (SDMA0 sysmem↔VRAM, compute writes to system RAM through the AGP aperture, pool mapped WC) and M2c (the `hal/gpu_ops.inc` entry points, verified by a 1024-thread dispatch). See [`PORTING_POLARIS.md`](PORTING_POLARIS.md).
+
 ### AMD RDNA 3 / CDNA (`gfx1100` / `gfx942`)
 - **Boot:** Load AMD firmware blobs (`psp`, `me`, `mec`, `sdma`, `rlc`) from ESP, initialize GART/GPUVM page tables, and dispatch AQL/PM4 compute packets directly to MEC ring + SDMA for weight uploads.
 - **Telemetry:** Direct MMIO reads from SMU/THM registers for die temperature and GRBM_STATUS for the live `nvtop` HUD sparkline.
-- **Linux-static engine:** [`kernels/gfx1100/`](kernels/gfx1100/README.md) runs dense Qwen3 over raw `amdkfd`. It does not implement Qwen4 (hyper-connections, Engram, MTP).
+- **Linux-static engines** in [gfx1100](kernels/gfx1100/README.md) include dense Qwen3 and a separate Qwen4-35B-A3B build for the RX 7900 XTX.
 
 ### AMD RDNA 4 (`gfx1201` — Radeon AI PRO R9700, RX 9000)
 - **Flagship path:** [`variants/portable/`](../variants/portable/README.md). Qwen4-35B-A3B UD-Q5_K_XL on the installed AMD driver (HIP/ROCm, Vulkan fallback). Windows has no `/dev/kfd`, and gfx1201 machine code is not the gfx1100 encoding.
-- **Target manifest:** [`targets/amd-rdna4.mk`](targets/amd-rdna4.mk).
+- **Linux-static engine** in [gfx1201](kernels/gfx1201/README.md) runs dense Qwen3 on the R9700 using KFD. The [target manifest](targets/amd-rdna4.mk) selects the Linux and UEFI builds.
 - **Bare metal** supports [kernel-free boot, the console and Navi 48 discovery](baremetal/drivers/amd_rdna4/README.md). PSP / SMU firmware loading, GPUVM, compute and SDMA queues are still open.

@@ -13,6 +13,10 @@ CLI_BUILD := $(or $(TARGET_CLI_BUILD),build)
 # SSE2=1 builds the host programs without AVX (targets/nvidia-gk210.mk sets it).
 SSE2    ?= 0
 
+# Navi 48 has a standalone Linux KFD engine and its own EFI output directory.
+ifeq ($(GPU_DRIVER),amd_rdna4)
+LINUX_BINS := $(BIN)/asm-llm-rdna4
+else ifneq ($(wildcard $(KERNELS)),)
 LINUX_BINS := \
 	$(BIN)/asm-llm-gpu \
 	$(BIN)/qwen35 \
@@ -21,10 +25,14 @@ LINUX_BINS := \
 	$(BIN)/llm-asm \
 	$(BIN)/asm-llm-gpu-os
 LINUX_BINS := $(filter-out $(addprefix $(BIN)/,$(UNPORTED_BINS)),$(LINUX_BINS))
+else
+LINUX_BINS :=
+endif
 
 # Only targets backed by the loader.asm/r610_rpc.asm bare-metal driver build bin/BOOTX64.EFI
-# (GB20x uses its separate bmb/m3hw/m5hw targets in baremetal/Makefile).
-HAS_BAREMETAL := $(wildcard baremetal/drivers/$(or $(GPU_DRIVER_SRC),$(GPU_DRIVER))/r610_rpc.asm)
+# (GB20x uses its separate bmb/m3hw/m5hw targets in baremetal/Makefile). A target whose
+# own driver builds loader.asm without r610_rpc.asm sets BAREMETAL_EFI := 1 (amd-polaris10).
+HAS_BAREMETAL := $(or $(BAREMETAL_EFI),$(wildcard baremetal/drivers/$(or $(GPU_DRIVER_SRC),$(GPU_DRIVER))/r610_rpc.asm))
 CORE_BINS := $(LINUX_BINS) $(if $(HAS_BAREMETAL),$(BIN)/BOOTX64.EFI)
 
 # The SASS that verify-sass checks. A target whose kernel pack has its own
@@ -38,7 +46,7 @@ SASS_OBJECTS ?= $(KERNELS)/dense/build/kernels_sm86.o $(KERNELS)/qwen35-moe/buil
 SASS_DEPS    ?= $(BIN)/asm-llm-gpu $(BIN)/qwen35
 endif
 
-.PHONY: all engine linux extra iso kernel-pack verify-static verify-sass verify-sse2 test-cpu clean help FORCE
+.PHONY: all engine linux extra iso kernel-pack verify-static verify-sass verify-sse2 test-cpu test-trace clean help FORCE
 
 all: engine
 
@@ -53,6 +61,10 @@ linux: $(LINUX_BINS)
 
 $(BIN):
 	mkdir -p $(BIN)
+
+$(BIN)/asm-llm-rdna4: FORCE | $(BIN)
+	$(MAKE) -C kernels/gfx1201
+	cp -f kernels/gfx1201/build/asm-llm-rdna4 $@
 
 $(BIN)/asm-llm-gpu: FORCE | $(BIN)
 	$(MAKE) -C $(KERNELS)/dense SASS_DEFINES="$(SASS_DEFINES)"
@@ -80,14 +92,16 @@ $(BIN)/asm-llm-gpu-os: FORCE | $(BIN)
 
 $(BIN)/BOOTX64.EFI: FORCE | $(BIN)
 	$(MAKE) -C baremetal TARGET=$(TARGET)
-	cp -f baremetal/build/BOOTX64.EFI $@
+	cp -f $(or $(BAREMETAL_IMAGE),baremetal/build/BOOTX64.EFI) $@
 
 ifdef KERNEL_PACK
 iso extra:
 	@echo "$(TARGET) does not support $@ (kernel pack and host helpers only)" >&2; exit 2
 else
+# Prevent CLI MODEL=<file.gguf> from leaking via MAKEFLAGS/env into baremetal/Makefile's .asmbin MODEL.
+iso: MAKEOVERRIDES := $(filter-out MODEL=%,$(MAKEOVERRIDES))
 iso:
-	$(MAKE) -C baremetal iso TARGET=$(TARGET) GGUF="$(MODEL)" $(if $(OUT),ISO_OUT="$(OUT)",)
+	env -u MODEL $(MAKE) -C baremetal iso TARGET=$(TARGET) GGUF="$(MODEL)" $(if $(OUT),ISO_OUT="$(OUT)",)
 
 extra: engine
 	$(MAKE) -C $(KERNELS)/dense/q4k SASS_DEFINES="$(SASS_DEFINES)"
@@ -117,13 +131,21 @@ test-cpu: engine
 	$(MAKE) -C $(RUNTIME)/cli BUILD=$(CLI_BUILD) $(if $(TARGET_CLI_BUILD),SSE2=$(SSE2)) test
 	$(MAKE) -C $(RUNTIME)/scheduler test
 
+# Record the SM86 engines' launch streams on synthetic GGUFs, twice, and
+# compare them (tools/trace; no GPU).
+test-trace:
+	$(MAKE) -C tools/trace test
+
 clean:
 	rm -rf $(BIN)
-ifdef KERNEL_PACK
+ifeq ($(GPU_DRIVER),amd_rdna4)
+	$(MAKE) -C kernels/gfx1201 clean
+	$(MAKE) -C baremetal TARGET=$(TARGET) clean
+else ifdef KERNEL_PACK
 	rm -rf $(RUNTIME)/cli/$(CLI_BUILD)
 	$(MAKE) -C $(KERNELS) clean
 else
-	for d in $(KERNELS)/dense $(KERNELS)/dense/q4k $(KERNELS)/qwen35-moe $(KERNELS)/multi-arch $(KERNELS)/quant-lab $(RUNTIME)/http-server $(RUNTIME)/cli $(RUNTIME)/scheduler baremetal baremetal/boot-legacy/boot-iso baremetal/boot-legacy/boot-studio; do \
+	for d in $(KERNELS)/dense $(KERNELS)/dense/q4k $(KERNELS)/qwen35-moe $(KERNELS)/multi-arch $(KERNELS)/quant-lab $(RUNTIME)/http-server $(RUNTIME)/cli $(RUNTIME)/scheduler baremetal baremetal/boot-legacy/boot-iso baremetal/boot-legacy/boot-studio tools/trace; do \
 		$(MAKE) -C $$d clean 2>/dev/null || rm -rf $$d/build; \
 	done
 endif
@@ -132,11 +154,17 @@ help:
 	@echo "00-engine (llm.asm) targets [TARGET=$(TARGET), GPU_ISA=$(GPU_ISA), KERNELS=$(KERNELS)]:"
 	@echo "  make                                   - Build this target into 00-engine/$(BIN)/"
 	@echo "  make linux                             - Build Linux-static pure-NASM binaries only (skip BOOTX64.EFI)"
+ifeq ($(GPU_DRIVER),amd_rdna4)
+	@echo "  make iso                               - Build the standalone Navi 48 console image"
+	@echo "  make -C baremetal TARGET=amd-rdna4 verify - Check discovery and boot both images in QEMU"
+else
 	@echo "  make iso MODEL=<file.gguf> [TARGET=..] - Build Zero-Linux bootable UEFI ISO with llm.asm TUI + nvtop HUD"
+endif
 	@echo "  make extra                             - Also build q4k, scheduler, quant-lab, boot-studio"
 	@echo "  make verify-static                     - Verify zero libc / zero dynamic loader / RW GNU_STACK"
 	@echo "  make verify-sass [TARGET=nvidia-ad10x] - Verify SASS encodings against nvdisasm (--arch $(SASS_ARCH))"
 	@echo "  make verify-sse2                       - Check the Linux binaries use nothing beyond SSE2 (SSE2=1 builds)"
 	@echo "  make kernel-pack                       - Build a separately built kernel pack (TARGET=nvidia-gk210)"
 	@echo "  make test-cpu                          - Run CPU test suites (http-server, cli, scheduler)"
+	@echo "  make test-trace                        - Record and compare the SM86 engines' launch traces (no GPU)"
 	@echo "  make clean                             - Remove bin/ and all build/ artifacts"

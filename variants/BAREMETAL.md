@@ -5,7 +5,7 @@
 | Path | What Runs Under the Hood | Supported GPUs | Supported Models | Best For |
 |---|---|---|---|---|
 | **Path 1 · Headless Minimal Linux GPU Appliance** | Minimal Linux kernel + `amdgpu` (Vulkan/ROCm) or NVIDIA driver + native `llama.cpp` + `systemd` (no desktop, no Docker required) | **Any AMD (RDNA 4 `gfx1201` R9700, RDNA 3, RDNA 2)** & **Any NVIDIA** | **`Qwen4-35B-A3B`, `Qwen3.8-Flash-Next` (176B), `GLM-5.3-Flash` (320B), `Nemotron-74B`, `Qwen3.5-122B`, `Qwen3.8-27B`, `Gemma-4-31B`** | **Recommended for your AMD Radeon AI PRO R9700 & any cheap AMD/NVIDIA rig** |
-| **Path 2 · True Zero-`libc` Linux-Static Assembly (`00-engine/`)** | Pure x86-64 NASM static ELF (`ld -static -nostdlib`) talking directly to `/dev/kfd` (AMD) or `/dev/nvidia*` (NVIDIA) — zero `libc`, zero `libcuda.so`, zero ROCm | **AMD RDNA 2 (`gfx1032`) & RDNA 3 (`gfx1100`)** · **NVIDIA Ampere/Ada/Blackwell (`sm86`/`sm89`/`sm120`)** | AMD KFD: dense **Qwen3** (`0.6B–8B`) · NVIDIA static: **Qwen3.5-35B-A3B / Qwen3 / Llama 3** | Zero-bloat native assembly inference on Linux |
+| **Path 2 · True Zero-`libc` Linux-Static Assembly (`00-engine/`)** | Pure x86-64 NASM static ELF (`ld -static -nostdlib`) talking directly to `/dev/kfd` (AMD) or `/dev/nvidia*` (NVIDIA) — zero `libc`, zero `libcuda.so`, zero ROCm | **AMD RDNA 2 (`gfx1032`), RDNA 3 (`gfx1100`) and RDNA 4 (`gfx1201`)** · **NVIDIA Ampere/Ada/Blackwell (`sm86`/`sm89`/`sm120`)** | AMD KFD: dense **Qwen3** (`0.6B–8B`) · NVIDIA static: **Qwen3.5-35B-A3B / Qwen3 / Llama 3** | Zero-bloat native assembly inference on Linux |
 | **Path 3 · True Zero-Linux UEFI Bare-Metal OS (`BOOTX64.EFI` / `02-baremetal-os/`)** | Boots straight from UEFI firmware into Ring-0 x86-64 assembly — **zero Linux kernel, zero OS, zero drivers** | **GPU ISO:** NVIDIA Ampere (`sm86` RTX 3090) & Ada (`sm89` RTX 4090) · **CPU ISO:** **Any x86-64 PC** | GPU ISO: **`Qwen4-35B-A3B` (`UD-IQ4_XS` + PLE)** & `Qwen3.5-35B-A3B` · CPU ISO: `Qwen3-0.6B` / `Qwen3.5-2B` | True zero-OS bare-metal boot from USB or Proxmox/QEMU VFIO |
 
 > **AMD Ring-0 boot** is available for Radeon AI PRO R9700 and RX 9070 series. The [Navi 48 build and test guide](../00-engine/baremetal/drivers/amd_rdna4/README.md) covers the standalone EFI, ISO and removable image. The console and discovery path work under emulation. GPU compute initialization is still pending. For AMD model inference use Path 1 or Windows `deploy.ps1`.
@@ -105,7 +105,7 @@ make -C 00-engine/kernels/gfx1100 test-gemv-k
 ./00-engine/kernels/gfx1100/build/asm-llm-rdna3 -m /path/to/Qwen3-8B-Q4_K_M.gguf --chat
 ```
 - Verify zero dynamic dependencies: `ldd 00-engine/kernels/gfx1100/build/asm-llm-rdna3` → `not a dynamic executable`.
-- Note: Runs dense Qwen3 only; does **not** run Qwen4 MoE/PLE/MTP or RDNA 4 (`gfx1201`). See [`00-engine/kernels/gfx1201/README.md`](../00-engine/kernels/gfx1201/README.md) for the exact `gfx1100 → gfx1201` porting delta.
+For the R9700, build the [Linux gfx1201 backend](../00-engine/kernels/gfx1201/README.md) with `make -C 00-engine/kernels/gfx1201`. It supports dense Qwen3 through KFD. The RX 7900 XTX also has a dedicated [Qwen4 build](../00-engine/kernels/gfx1100/README.md).
 
 ### Option 2B — NVIDIA Ampere / Ada / Blackwell (`sm86`/`sm89`/`sm120`) over Raw `/dev/nvidia*`
 ```bash

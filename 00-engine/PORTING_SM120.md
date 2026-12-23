@@ -1,8 +1,10 @@
-# NVIDIA Blackwell (`sm120` / RTX 5090, PCI `10de:2b85`) Linux-Static Port
+# NVIDIA Blackwell (`sm120` / RTX 5090 `10de:2b85`, RTX 5090 Laptop `10de:2c58`) Port
 
 Validated on an NVIDIA GeForce RTX 5090 (`GB202`, 32 GB, driver `620.73.04` open kernel module, Ubuntu 26.04 kernel `7.0.0-30`) with zero `libc`, zero `libcuda.so`, zero `nvcc` and zero `ptxas` at build or run time. `nvdisasm` and `ptxas` from CUDA `13.1` were used offline only, to check encodings and to read reference schedules.
 
-Scope: `bin/asm-llm-gpu` (dense Qwen3 engine, Q8_0 and Q4_K_M), `bin/qwen35` (Qwen3.5 hybrid DeltaNet/MoE pack, Q8_0 and Q4_K_M), `bin/asm-llm-gpu-os` run as a standalone process (dense engine) and the `q4k/test_q4k_bench` kernel suite. `multi-arch` and the bare-metal UEFI driver are not ported.
+Scope: `bin/asm-llm-gpu` (dense Qwen3 engine, Q8_0 and Q4_K_M), `bin/qwen35` (Qwen3.5 hybrid DeltaNet/MoE pack, Q8_0 and Q4_K_M), `bin/asm-llm-gpu-os` run as a standalone process (dense engine) and the `q4k/test_q4k_bench` kernel suite. `multi-arch` is not ported. The bare-metal UEFI path (BM-B M1/M2/M3/M5, `baremetal/drivers/nvidia_gb20x/`) is verified on the desktop RTX 5090 (`GB202`) only; see "Bare-Metal Zero-OS UEFI M5" in §6.
+
+The Linux-static `bin/qwen35` is also verified on an RTX 5090 Laptop GPU (`GB203M`, PCI `10de:2c58`, 24 GB, driver `620.85.02` open kernel module, Linux `7.3`): Qwen3.5-35B-A3B, Qwen3.5-0.8B and Qwen4-35B-A3B with MTP. The build is the same (`-DSASS_SM120`); no code checks the device ID. Results are in "RTX 5090 Laptop" in §5 and in the Qwen4 and MTP notes in §6.
 
 Unlike Ada, Blackwell is not binary compatible with the SM86 pack. The pack keeps one source and is re-encoded at build time:
 
@@ -310,6 +312,18 @@ Per call at pp512 on `Qwen3-0.6B-Q8_0`, O 22.1 -> 15.2 us and down 32.1 -> 20.7 
 
 The first batched reduce read a row pointer one cycle after the `IADD3` that advanced it, so it redid the first half of the rows (nondeterministic output). 3.2's ALU latency of 5 applies; the fix is the stall, not a new rule.
 
+### RTX 5090 Laptop
+
+`GB203M` (`10de:2c58`), 24 GB, driver `620.85.02`, `main` at `55ab00d`, `bin/qwen35 --bench` (two runs, tok/s; Qwen4 with `--ple-gguf`, first run after load discarded):
+
+| Model | pp128 | pp512 | tg64 | tg128 |
+|---|---|---|---|---|
+| Qwen3.5-35B-A3B Q4_K_M | 5,227-5,269 | 8,415-8,546 | 260-262 | 260 |
+| Qwen3.5-0.8B Q8_0 | 27,473-27,486 | 55,557-55,619 | 816-818 | 808-809 |
+| Qwen4-35B-A3B UD-IQ4_XS | 2,310 | 4,620 | 107 | 105 |
+
+`--bench` decodes without MTP. Generating 512 tokens with Qwen4 and MTP (greedy) takes 5.5-5.7 ms/token (175-182 tok/s). Qwen3.5-35B-A3B with `--max-seq 65536` does not fit in 24 GB; the error names the largest `--max-seq` that does.
+
 ### Decode at depth 512
 
 `PROFILE_QMD` over 128 decode tokens after a 512-token prefill: embedding to argmax takes 0.784, 0.852 and 2.476 ms per token on the three models, and the plain build's wall time per token is only 10-16 us longer, so decode is bound by the GPU chain. The LM heads stream weights at 1.69 TB/s (the 5090 peaks at 1.79). One `Qwen3-0.6B-Q8_0` layer moves 16.7 MB in 24.4 us (0.68 TB/s); at the LM head's rate that would take 9.9 us, so each of its five dependent nodes costs about 2.9 us beyond its bytes (launch dependency, ramp and tail on small grids). On the Q4_K_M models `k_rmsnorm_q8_1` is 15% (0.6B) and 7% (4B) of the chain for almost no bytes; Q8_0 fuses the norm into its matvecs. `Qwen3-4B-Q4_K_M` as a whole streams its 2.49 GB per token at 1.0 TB/s.
@@ -351,7 +365,7 @@ Live RTX 5090 results (`Qwen3.5-0.8B-GGUF` Q8_0 / Q4_K_M and `Qwen3.5-35B-A3B-GG
 
 ### SM120 `qwen35-moe` Prefill & Decode Switchover (`host_graph.asm`, `host_device.asm`, `p20_flags.inc`)
 
-Each optimization group carries a compile-time bisect flag in `p20_flags.inc` (`-DNO_P20..P23`, `-DNO_D2..D8_*`; default-off / opt-in cuts: `P20_MOE_UNROLL`, `P20_IMMA_64X64`, `P22_MOE_CFG21`, `P22_SSM_SK4`, `D6_LMHEAD_LTC256`, `D8_DELTA_HEADNORM`). Default SM86 `qwen35` `kernels.o` (`9759ef45...`) and `.rodata` (`f56f178e...`) remain byte-identical.
+Each optimization group carries a compile-time bisect flag in `p20_flags.inc` (`-DNO_P20..P23`, `-DNO_D2..D8_*`; default-off / opt-in cuts: `P20_MOE_UNROLL`, `P20_IMMA_64X64`, `P22_MOE_CFG21`, `P22_SSM_SK4`, `D6_LMHEAD_LTC256`, `D8_DELTA_HEADNORM`). Default SM86 `qwen35` `.rodata` (`f56f178e...`) remains byte-identical. `kernels.o` (`9759ef45...` before the Qwen4 changes below) differs only in NASM's macro-local label numbers (`..@N`), because `k_flash256_half` is now emitted through the `FLASH_*` macros it shares with `k_flash256_decode`; every section and named symbol is unchanged.
 
 - **Prefill (`kernels_sm120_prefill.asm`, P20-P23, RoPE cache):** dispatches Q4_K / Q5_K / Q6_K / F32 split-K HMMA prefill tiles (removing the per-token GEMV fallback on dense Q4_K layers), Chunkwise WY DeltaNet (`C=32` HMMA), 5-CTA `BN=32` FP16-X grouped MoE HMMA, fused RMSNorm+Q8_0 packing, non-split-K FP16 router with shared-expert gate row, 4-warp shared-KV `k_flash256_half_4w`, SM120 L2 cache policies (`SASS_SM120_L2POL`: `UR8:UR9=0x12f00000` L2EF + `LTC256B` weights, `UR4:UR5=0x14f00000` L2EL `ssm_state`), and a 1,024-position RoPE cos/sin table precomputed at `graph_alloc`.
 - **Decode (`kernels_sm120_decode.asm`, `CWD_MEMBAR=L1_NONE`, D2-D8):** sets `CWD_MEMBAR_TYPE=L1_NONE` on intermediate QMDs, mirrors the two patchable v03 QMDs in host RAM to eliminate BAR readbacks during `run_decode_pool`, fuses MoE gate/up + shared expert + Q8_1 `sup` output, dispatches Q5_K x Q8_1 DP4A MoE down, 130-CTA BF16 router + post-attention norm publish, `K=4096` 24-warp L2-cached Q8 GEMV, conv4+SiLU+L2 inside the delta step, and QK-norm/RoPE inside decode attention.
@@ -359,6 +373,30 @@ Each optimization group carries a compile-time bisect flag in `p20_flags.inc` (`
   - `Qwen3.5-0.8B-Q8_0`: `107,869 tok/s` pp512 (`2.33x` vs `46,269` baseline), `1,294.7 tok/s` tg128 (`1.25x` vs `1,034.5` baseline), deterministic greedy match across repeated runs.
   - `Qwen3.5-0.8B-Q4_K_M`: `76,744 tok/s` pp512 (`7.15x` baseline, `1.43x` llama.cpp), `1,193.8 tok/s` tg128 (`1.34x` llama.cpp).
   - `Qwen3.5-35B-A3B-Q4_K_M`: `20,357 tok/s` pp512 (`1.92x` baseline, `1.49x` llama.cpp), `488.4 tok/s` tg128 (`1.34x` baseline, `1.66x` llama.cpp).
+- **Long-prompt prefill check:** `tests/test_long_prefill.py` (`make test-long-prefill`) compares next-token logits of a ~1K-token prompt between the default prefill chunk and `--prefill-chunk 64`, so the batch > 192 IMMA paths (P20-P23) are checked against the small-batch ones. It caught the `P21_IMMA_MULTI` host bug fixed in #316 (`p21_imma_multi` quantized `imma_sc` instead of `sx_norm`): cosine 0.31 on Qwen3.5-0.8B and 0.80 on Qwen4 with `--ple-gguf`, garbage Qwen4 text from ~1K tokens and an MTP segfault at 32K. `test_parity.py` prompts are below the 192-token threshold.
+- **Qwen4 and MTP decode (SM120 unless noted, RTX 5090 Laptop, driver `620.85.02`):**
+  - `k_ple_gate_bcast`: the `FMNMX` read its clamp constant 4 cycles after the `MOV` (3.2), so Qwen4 with `--ple-gguf` gave a different stream from run to run.
+  - MTP greedy decode matches `--no-mtp`: the batch-2 verify graph takes the same kernels and reduction order as batch-1 decode (per-token router and GEMVs; `k_conv4_l2_dec` in the GDN snapshot, as D2 does), and the decode graph is rebuilt for long context at the position where attention switches to stripes (512). `tests/test_mtp.py` (`make test-mtp`) checks 7 prompts with FP16 and FP32 KV. SM86 keeps main's MTP host path: batched verify, the 1024 rebuild position, `ple_prev` restored with the snapshot (its preprocessed host differs from main only in inert data, labels and a larger MTP QMD pool).
+  - The verify GEMVs read each weight once for both tokens (`kernels_mtp_pair.asm`: Q8_0 dp4a, Q5_K, Q6_K) and keep the single-token summation order. `emit_decode_quant` checks the quantized length only above batch 1; the SM120 inline-Q8 writers set it to 0, so a batch above 1 quantizes again.
+  - The block-40 MTP prefill bridge runs 512-token chunks instead of 64; the 511-pair chunk is padded with a placeholder pair so flash prefill gets multiples of 16.
+  - Decode attention from position 512 with eight query heads per KV head: `k_flash256_decode` takes one CTA per KV head and key stripe, so each key is read once instead of eight times (Qwen4 and Qwen3.5-35B). Stripes are fixed 64-key groups, so a query gives the same bits alone or next to another.
+  - `k_moe_gate_up_swiglu_iq4xs_pairs` decodes IQ4_XS gate/up eight weights at a time; the hyper-connection down and inject GEMVs take four warps per row.
+
+  `--bench` median of three interleaved rounds, and decode after a long prompt (median of three; decode is the difference of two wall times, so those rows vary by up to 10% between runs), against `origin/main` with the default `P21_IMMA_MULTI` (`main`, before the #316 fix) and with it off (`main -P21`); `this` includes the #316 fix; Qwen4 with `--ple-gguf`:
+
+  | Case | `main` | `main -P21` | this |
+  |---|---|---|---|
+  | Qwen4-35B-A3B UD-IQ4_XS pp512 / tg128, no MTP | 4,599 / 137.0 | 4,589 / 137.0 | 4,849 / 162.2 |
+  | Qwen4 pp512 / tg128, MTP | 4,209 / 83.2 | 4,192 / 83.1 | 4,611 / 104.0 |
+  | Qwen4 32K prompt, prefill s / decode tok/s, no MTP | wrong output | 13.9 / 83.9 | 14.0 / 138.6 |
+  | Qwen4 32K, MTP | segfault | 15.6 / 102.3 | 14.6 / 188.8 |
+  | Qwen4 60K, no MTP | wrong output | 28.9 / 62.7 | 28.9 / 127.1 |
+  | Qwen4 60K, MTP | segfault | 33.8 / 86.5 | 30.5 / 175.3 |
+  | Qwen3.5-35B-A3B Q4_K_M pp512 / tg128 | 8,323 / 245.9 | 8,100 / 245.8 | 8,443 / 245.5 |
+  | Qwen3.5-35B 32K (`--max-seq 40000`), prefill s / decode tok/s | 10.9 / 116.3 | | 11.4 / 200.0 |
+  | Qwen3.5-0.8B Q8_0 pp512 / tg128 | 57,479 / 792.1 | 53,490 / 791.5 | 54,954 / 789.7 |
+
+  Qwen3.5-35B with `--max-seq 65536` fails VRAM allocation on `main` and here.
 
 - **Blackwell QMD v5 Hardware PDL (`bake_dec_pdl`, `S_PREEXIT` `0x782d` / `S_ACQBULK` `0x782e`, `-DNO_D8_PDL` opts out):** overlaps tail execution of parent QMD `i` with independent weight/norm/state pre-loads in whitelisted child QMD `i+1` via CWD latch arrive/wait + shader/tex acquire invalidation. **Last-node and aborted-chain behavior:** `bake_dec_pdl` iterates only `i = 0 .. dec_tot_cnt - 3` (child `<= dec_tot_cnt - 2`) and skips both `dec_fwd_cnt - 1` (as parent) and `dec_fwd_cnt - 2` (so `dec_fwd_cnt - 1` is never a PDL child whose latch wait bits could be wiped on relink), and keeps the per-token re-synced tail QMD (`dec_tot_cnt - 1`) completely outside PDL. `CWD_MEMBAR_TYPE = L1_MEMBAR` (`0x00030000`) is required on PDL parents so L1 stores drain to L2 before `ARRIVE_AT_LATCH` releases the child's `ACQBULK` (verified on RTX 5090 `Qwen3.5-35B-A3B-Q4_K_M`: `481.2 -> 513.9 tok/s` tg128 with exact greedy parity vs `-DNO_D8_PDL`, whereas dropping `L1_MEMBAR` to `L1_NONE` causes greedy divergence) and no trailing child is left waiting on a latch. On early kernel exit without reaching `S_PREEXIT`, Blackwell hardware still signals the parent's CWD latch automatically at full grid completion (`PRE_EXIT_AT_LAST_CTA_LAUNCH`); on a channel fault/abort, RM tears down the compute channel with no persistent cross-launch latch state.
 
@@ -379,4 +417,4 @@ Cold-booting `bmb-m5hw` directly from UEFI on the RTX 5090 (no Linux, no Windows
 2. `multi-arch` pack: same `SASS_DEFINES` route plus a latency audit, as `qwen35-moe` got in section 6. `qwen35-moe`: an HMMA prefill path for dense Q4_K tensors (section 6).
 3. Prefill: attention still waits a global round trip per 16-key tile (no prefetch of the next tile). `Qwen3-4B-Q4_K_M` spends 88% of its chain in the FP16 HMMA K-quant GEMMs and needs an int8 path to go further. Why one uncached sysmem read cost a kernel 5 to 11 us is not measured.
 4. Decode: fold `k_rmsnorm_q8_1` into the Q4_K/Q6_K matvecs, as `k_rmsnorm_matvec_q8_0` does for Q8_0 (57 and 73 nodes per token on the Q4_K_M models). The ~2.9 us per dependent node needs fewer nodes or the latch pair in item 1 to overlap a launch with its predecessor's tail. The four-warp Q4_K matvec reaches about 1.0 TB/s against the LM head's 1.69.
-5. Bare-metal `baremetal/drivers/nvidia_gb20x/`: GSP-FMC boot, `0xCEC0`/`0xCAB5`, QMD v05_00.
+5. Bare-metal on other GB20x chips: `baremetal/drivers/nvidia_gb20x/` (GSP-FMC boot, `0xCEC0`/`0xCAB5`, QMD v05_00) is verified on `GB202` only; the RTX 5090 Laptop (`GB203M`) and the RTX 5080 are untested there.

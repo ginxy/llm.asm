@@ -13,10 +13,10 @@ Weights are BF16 (or --dtype F16 / F32), deterministic for a given --seed and
 shape, so the single-file and sharded variants of a shape hold the same bytes.
 
 Usage:
-  make_synth_hf.py --out DIR [--shape tiny|hd128|s4|q17|q4] [--shards N] [--no-index]
+  make_synth_hf.py --out DIR [--shape tiny|hd128|q4test|s4|q17|q4] [--shards N] [--no-index]
                    [--lm-head] [--untied] [--dtype BF16|F16|F32] [--seed N]
 
-Shapes: tiny/hd128/s4 are small (seconds); q17 and q4 are full Qwen3-1.7B / Qwen3-4B
+Shapes: tiny/hd128/q4test/s4 are small (seconds); q17 and q4 are full Qwen3-1.7B / Qwen3-4B
 sizes (4 / 8 GB of BF16 written in streaming fashion; the 4B export is > 4 GiB).
 """
 
@@ -137,6 +137,8 @@ def train_merges(n_merges):
 
 SHAPES = {
     # dim, hidden, layers, heads, kv_heads, head_dim
+    # All Q4_0 groups fit, including a 128 + 64 weight down-projection row.
+    "q4test": dict(dim=64, hidden=192, layers=2, heads=4, kv_heads=2, head_dim=32),
     "tiny": dict(dim=64, hidden=96, layers=2, heads=4, kv_heads=2, head_dim=32),
     # Qwen3-0.6B attention geometry with a small embedding and MLP for CPU tests.
     "hd128": dict(dim=64, hidden=96, layers=2, heads=16, kv_heads=8, head_dim=128),

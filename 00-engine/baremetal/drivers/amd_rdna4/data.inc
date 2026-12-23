@@ -8,7 +8,9 @@ rdna_rx: db 'Radeon RX 9070 series',0
 rdna_arch: db 'gfx1201',0
 rdna_na: db 'n/a',0
 
-rdna_banner: db 'AMD RDNA 4 / Ring-0 console (discovery only)',13,10,0
+rdna_title: db 'llm.asm    /    AMD RDNA 4    /    UEFI x86-64',13,10,13,10,0
+rdna_ready: db 'Ring 0 active    ExitBootServices OK    Private GDT, IDT and CR3',13,10,0
+rdna_banner: db 'GPU discovery',13,10,0
 rdna_absent: db 'No supported AMD Navi 48 display controller',13,10,0
 rdna_disabled: db 'AMD PCI memory decoding disabled',13,10,0
 rdna_invalid: db 'Invalid AMD BAR0/BAR5 resources',13,10,0

@@ -14,8 +14,12 @@ Boots straight onto an RTX 3090 from UEFI with **zero Linux, zero CUDA, zero NVI
 [![Dependencies](https://img.shields.io/badge/runtime%20deps-0%20libc%20%C2%B7%200%20CUDA%20%C2%B7%200%20Linux-22d3ee?style=flat-square)](CONTRIBUTING.md)
 [![License: MIT](https://img.shields.io/badge/license-MIT-f59e0b?style=flat-square)](LICENSE)
 [![GitHub stars](https://img.shields.io/github/stars/alesha-pro/llm.asm?style=flat-square&color=a78bfa)](https://github.com/alesha-pro/llm.asm/stargazers)
+[![X / Twitter](https://img.shields.io/badge/X-@superalesha-000000?style=flat-square&logo=x&logoColor=white)](https://x.com/superalesha)
+[![Sister Repo: weird-silicon](https://img.shields.io/badge/sister%20repo-weird--silicon-ec4899?style=flat-square)](https://github.com/alesha-pro/weird-silicon)
 
 [AMD · RPi · Models](#amd-gpu-raspberry-pi--multi-model-suite) · [Flagship OS](#beyond-the-os-self-evolving-bare-metal-ai) · [Performance](#verified-bare-metal-performance) · [Architecture](#boot-to-gpu-to-app-architecture) · [Quick Start](#quick-start) · [What Else Is in This Repo](#what-else-is-in-this-repo) · [Ecosystem](#ecosystem) · [Contributing](#contributing)
+
+Also check out [**`alesha-pro/weird-silicon`**](https://github.com/alesha-pro/weird-silicon) for 5 more hardware-level AI experiments (H.264 decoder CNNs, Linux MMU page-table fine-tuning, 0-VRAM `LOP3.LUT` SASS nets, GF(2) CRC32 code resurrection, and 7.4 kbps zero-client-AI talking heads) · Follow on X: [**`@superalesha`**](https://x.com/superalesha)
 
 <!-- Drop upcoming bare-metal Qwen4-35B-A3B live coding & hot-reload demo video/GIF here -->
 <img src="assets/llm-asm-qwen4-cyberpunk.png" alt="llm.asm running Qwen4-35B-A3B bare-metal on RTX 3090 with live cyberpunk theme and nvtop GPU HUD" width="900" />
@@ -28,12 +32,12 @@ Boots straight onto an RTX 3090 from UEFI with **zero Linux, zero CUDA, zero NVI
 
 ## AMD GPU, Raspberry Pi & Multi-Model Suite
 
-> **Contributions by Fabrizio Esposito ([@ginxy](https://github.com/ginxy))** on branch [`amd-rdna4-multi-variant`](https://github.com/ginxy/llm.asm/tree/amd-rdna4-multi-variant), extending upstream [`alesha-pro/llm.asm`](https://github.com/alesha-pro/llm.asm) beyond NVIDIA-only bare-metal UEFI into an AMD-first, Raspberry Pi–ready, multi-model deployment suite.
+> **Contributions by Fabrizio Esposito ([@ginxy](https://github.com/ginxy))** on branch [`amd-rdna4-multi-variant`](https://github.com/ginxy/llm.asm/tree/amd-rdna4-multi-variant), extending upstream [`alesha-pro/llm.asm`](https://github.com/alesha-pro/llm.asm) with Navi 48 UEFI support and an AMD-first, Raspberry Pi–ready, multi-model deployment suite.
 
 ### 1. AMD GPU Port & Multi-Variant Runtime
 - **AMD-Priority GPU Host ([`variants/portable/`](variants/portable/README.md)):** One-command Windows (`deploy.ps1`) and Linux (`deploy.sh`) deployment on **AMD GPUs — including RDNA 4 (`gfx1201`, Radeon AI PRO R9700), RDNA 3 (`gfx1100`), RDNA 2 (`gfx1032`), and CDNA** — alongside NVIDIA CUDA 13.5 and universal Vulkan, with automatic ROCm→Vulkan and CUDA→Vulkan fallback.
 - **Automated Hardware & GGUF Pipeline:** Includes live GPU/RAM probing ([`probe_gpu.py`](variants/portable/probe_gpu.py)), `<5 ms` binary GGUF header inspection ([`resolve_model.py`](variants/portable/resolve_model.py)), automatic PLE CPU offload (`-ot per_layer_token_embd=CPU --lazy-mode on`), MTP speculative decoding (`--spec-type draft-mtp --spec-draft-n-max 2`), automatic hybrid VRAM+RAM MoE sizing (`--n-cpu-moe` / `-fit on`), multi-arch ROCm 10 setup ([`setup-rocm.ps1`](variants/portable/setup-rocm.ps1)), custom local Vulkan `0da2b84` builder with Qwen4 top-k row Flash Attention ([`build-vulkan-qwen4.ps1`](variants/portable/build-vulkan-qwen4.ps1)), Windows logon autostart ([`install-windows-logon.ps1`](variants/portable/install-windows-logon.ps1)), and headless Linux `systemd` / Docker Compose appliance profiles ([`variants/appliance/`](variants/appliance/README.md)).
-- **[AMD Ring-0 UEFI boot](00-engine/baremetal/drivers/amd_rdna4/README.md)** boots the R9700 / RX 9070 target into the assembly console. Build with `make -C 00-engine/baremetal TARGET=amd-rdna4 iso`. The experimental image supports hardware discovery and framebuffer diagnostics. AMD inference still uses the hosted Vulkan or ROCm path.
+- **[AMD Ring-0 UEFI boot](00-engine/baremetal/drivers/amd_rdna4/README.md)** boots the R9700 / RX 9070 target into the assembly console. Build with `make -C 00-engine/baremetal TARGET=amd-rdna4 iso`. The experimental image supports hardware discovery and framebuffer diagnostics. AMD Qwen4 on the R9700 still uses the hosted Vulkan or ROCm path. The [Linux KFD engine](00-engine/kernels/gfx1201/README.md) runs dense Qwen3 separately.
 - **Portable Split-Pane Self-Evolving OS Shell ([`variants/os-shell/`](variants/os-shell/README.md)):** Zero-dependency Python 3 stdlib web OS bringing the `llm.asm` experience — left chat (`[THINK]`, `/effort`, `/theme`) + right pane (`F1` live `nvtop` GPU HUD + sparkline, `F2` 16-slot App Launcher, `F3` CSP-sandboxed live HTML5/Canvas hot-reload) and native agent tools (`inspect_os`, `set_theme`, `app_write`/`app_read`/`app_list`/`app_run`) — to any AMD/NVIDIA GPU or Raspberry Pi.
 
 ### 2. Raspberry Pi & Small-Device Deployments ([`variants/rpi-appliance/`](variants/rpi-appliance/README.md))
@@ -191,7 +195,16 @@ make -C 00-engine/baremetal iso \
 make -C 00-engine iso MODEL=/path/to/Qwen3.5-35B-A3B-Q4_K_M.gguf TARGET=nvidia-ga10x OUT=llm-asm-35b.iso
 ```
 
-Write the resulting ISO to a USB drive or attach it as a UEFI CD-ROM (`q35`, `OVMF`, VFIO GPU passthrough, RAM >= `1.5x` total GGUF/PLE size, standard VGA/GOP `1280x800` + optional COM1 serial). Supported Intel `e1000`/`e1000e` NICs (`8086:100E`, `10D3`, `100F`, `1004`) and Realtek RTL8168H/RTL8111H (`10EC:8168`, MAC XID `0x541`, [PHY caveat](00-engine/README.md#option-1-build--boot-the-zero-linux-uefi-iso-any-ampere-rtx-30xx--a-series)) expose `:8080` via DHCPv4 with a `192.168.1.250/24` fallback. Protected routes require the boot bearer token; see the [LAN console and API](00-engine/baremetal/README.md#lan-console-and-api).
+Write the resulting ISO to a USB drive or attach it as a UEFI CD-ROM (`q35`, `OVMF`, VFIO GPU passthrough, system RAM as in the table below, standard VGA/GOP `1280x800` + optional COM1 serial). Supported Intel `e1000`/`e1000e` NICs (`8086:100E`, `10D3`, `100F`, `1004`) and Realtek RTL8168H/RTL8111H (`10EC:8168`, MAC XID `0x541`, [PHY caveat](00-engine/README.md#option-1-build--boot-the-zero-linux-uefi-iso-any-ampere-rtx-30xx--a-series)) expose `:8080` via DHCPv4 with a `192.168.1.250/24` fallback. Protected routes require the boot bearer token; see the [LAN console and API](00-engine/baremetal/README.md#lan-console-and-api).
+
+**System RAM (bare metal and VMs).** The loader copies the whole GGUF, and the PLE shard if there is one, from the boot drive into system RAM before it starts the GPU, and they stay there. The `22 GB` VRAM figure does not include the PLE N-gram table: the engine reads it from system RAM.
+
+| Model | Files held in RAM | Usable system RAM needed |
+|---|---|---|
+| `Qwen3.5` single GGUF (e.g. `35B-A3B` `Q4_K_M`, 20.5 GiB) | the GGUF, in one contiguous block | GGUF size + about 0.5 GiB (a 32 GB machine is fine for `35B-A3B`) |
+| `Qwen4-35B-A3B` `UD-IQ4_XS` + PLE | 19.1 GiB GGUF (one contiguous block) + 10.7 GiB PLE shard | about 30.4 GiB (31,100 MiB): a 32 GB machine fits if its firmware leaves that much free; 48 GB is the safe choice |
+
+The PLE shard does not need one free block: when none is big enough, the loader takes it in pieces and maps them as one range. If the RAM is not there, the loader stops within seconds, before the long model read, and prints how much it needs and how much it found. (Checked in QEMU/OVMF: Qwen4 boots with 31,100 MiB of guest RAM, with the PLE shard in 9 pieces, and stops with the message at 31,000 MiB.)
 
 ### 2. Build Static Linux GPU Binaries (Zero `libc`, Zero `libcuda.so`)
 
@@ -203,6 +216,8 @@ make test-cpu          # Runs HTTP server, CLI, and scheduler CPU test suites
 
 ./bin/llm-asm serve /path/to/model.gguf -- --port 8080
 ```
+
+For **AMD Radeon AI PRO R9700** (RDNA 4, `gfx1201`), run `make -C kernels/gfx1201` from `00-engine/`. The standalone `asm-llm-rdna4` engine runs dense Qwen3 GGUF models on one GPU via Linux KFD. See the [R9700 guide](00-engine/kernels/gfx1201/README.md) for GPU selection, inference commands and verification.
 
 ### 3. Build Core Pure-ASM CPU, Bare-Metal CPU OS & Trainer Phases (`01`–`03`)
 
@@ -239,7 +254,7 @@ Beyond the flagship bare-metal GPU OS, `llm.asm` spans seven zero-bloat low-leve
 
 | Module | What It Is | Stack & Size | Verified Highlights |
 |---|---|---:|---|
-| [`00-engine/`](00-engine/) | **Bare-Metal GPU OS & Static GPU Engines** | Pure x86-64 NASM + SM86/SM89 SASS & AMD `gfx1032`/`gfx1100` | Flagship UEFI AI OS (`Qwen4-35B-A3B` & `Qwen3.5-35B-A3B`), static Linux `/dev/nvidia*` & `/dev/kfd` engines, `llm-asm` CLI, epoll HTTP/SSE server, paged/radix scheduler, [`sass-toolchain`](00-engine/tools/sass-toolchain/), Ada [`SM89`](00-engine/PORTING_SM89.md), and AMD RDNA 4 [`gfx1201` target/porting docs](00-engine/kernels/gfx1201/README.md) ([`amd-rdna4.mk`](00-engine/targets/amd-rdna4.mk)) |
+| [`00-engine/`](00-engine/) | **Bare-Metal GPU OS & Static GPU Engines** | Pure x86-64 NASM + SM86/SM89 SASS & AMD `gfx1032`/`gfx1100`/`gfx1201` | Flagship UEFI AI OS (`Qwen4-35B-A3B` & `Qwen3.5-35B-A3B`), static Linux `/dev/nvidia*` & `/dev/kfd` engines, `llm-asm` CLI, epoll HTTP/SSE server, paged/radix scheduler, [`sass-toolchain`](00-engine/tools/sass-toolchain/), Ada [`SM89`](00-engine/PORTING_SM89.md), and AMD RDNA 4 [`gfx1201` target/porting docs](00-engine/kernels/gfx1201/README.md) ([`amd-rdna4.mk`](00-engine/targets/amd-rdna4.mk)) |
 | [`variants/`](variants/) | **Multi-Variant AMD / NVIDIA / Raspberry Pi Suite & OS Shell** | PowerShell, Bash, Python 3 stdlib, Docker/`systemd` | **By Fabrizio Esposito ([@ginxy](https://github.com/ginxy)):** AMD RDNA 4 (`gfx1201`) / Vulkan / ROCm 10 & NVIDIA auto-deploy ([`portable/`](variants/portable/README.md)), zero-dependency Split-Pane OS Shell ([`os-shell/`](variants/os-shell/README.md)), Raspberry Pi Thin-OS Kiosk & `ggml-rpc` cluster ([`rpi-appliance/`](variants/rpi-appliance/README.md)), and headless Linux appliance ([`appliance/`](variants/appliance/README.md)) |
 | [`variants/MODELS.md`](variants/MODELS.md) & [`TEST_REPORT.md`](TEST_REPORT.md) | **December 2026 Multi-Model Catalog, Bare-Metal Guide & Test Report** | Markdown + PDF engineering report | 5-tier model catalog (`27B` dense to `320.8B` hybrid / `2.8T` RPC), live R9700 benchmarks ([`BENCHMARKS.md`](variants/portable/BENCHMARKS.md)), 3-path bare-metal/appliance guide ([`BAREMETAL.md`](variants/BAREMETAL.md)), [`TEST_REPORT.pdf`](TEST_REPORT.pdf), and [`NEXT_STEPS.md`](NEXT_STEPS.md) |
 | [`01-qwen3-inference/`](01-qwen3-inference/) | **Qwen3-0.6B Linux CPU Engine** | **33.2 KB** (`33,248 B`) pure x86-64 NASM | `126.8 tok/s` peak on EPYC 7642 (`40T`), **`+18%..+36%` vs `llama.cpp` CPU**, `64/64` PyTorch greedy parity, supports `.asmbin` v1/v2 (`Q8_0`) & v4 (`Q4_0`/`Q4_K`), optional `AVX1=1` / `SSE2=1` fallbacks |
@@ -324,7 +339,9 @@ Beyond the flagship bare-metal GPU OS, `llm.asm` spans seven zero-bloat low-leve
 - [`pochi111222/llm.asm-extended`](https://github.com/pochi111222/llm.asm-extended) — UEFI-native bare-metal OS based on `llm.asm`, with 64-bit memory management above 4 GiB and 1-4 core inference.
 - [`ginxy/llm.asm` (`amd-rdna4-multi-variant`)](https://github.com/ginxy/llm.asm/tree/amd-rdna4-multi-variant) — by **Fabrizio Esposito ([@ginxy](https://github.com/ginxy))**: AMD GPU port (RDNA 4 `gfx1201` Radeon AI PRO R9700, Vulkan & ROCm 10, plus NVIDIA CUDA), Raspberry Pi Thin-OS Kiosk & multi-GPU `ggml-rpc` cluster deployments, zero-dependency Portable Split-Pane OS Shell, headless Linux/Docker appliance, and expanded December 2026 multi-model catalog.
 
-Want to port `llm.asm` to a new GPU (RTX 4090 `sm89`, RTX 5090 `sm120`, AMD RDNA3, Intel Arc)? Start with [`00-engine/PORTING_GPU.md`](00-engine/PORTING_GPU.md) and [`00-engine/PORTING_SM89.md`](00-engine/PORTING_SM89.md). Building an external port, language binding, or downstream OS? Host it in your own repository and open an issue or PR with a link to list it here.
+Want to port `llm.asm` to a new GPU? Start with the [GPU porting guide](00-engine/PORTING_GPU.md). For examples of working Linux ports, see [NVIDIA Ada (`sm89`)](00-engine/PORTING_SM89.md) and [AMD RDNA 4 on Radeon AI PRO R9700 (`gfx1201`)](00-engine/kernels/gfx1201/README.md#how-the-port-works).
+
+Building an external port, language binding, or downstream OS? Host it in your own repository and open an issue or PR with a link to list it here.
 
 ## Contributing
 

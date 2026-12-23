@@ -99,12 +99,12 @@ Three models are already downloaded and verified live on your R9700 + 96 GB RAM:
 
 ---
 
-## 5. Optional Future R&D — Native Bare-Metal / Linux-Static `gfx1201` (`00-engine/`)
+## 5. Native RDNA 4 (`gfx1201`)
 
-If you later want to extend upstream `alesha-pro/llm.asm`'s pure-assembly `00-engine/` directly to AMD RDNA 4 (`gfx1201`) on Linux or bare-metal UEFI (see [`00-engine/kernels/gfx1201/README.md`](00-engine/kernels/gfx1201/README.md)):
+The [R9700 Linux backend](00-engine/kernels/gfx1201/README.md) now includes the RDNA 4 ISA encodings and KFD support for dense Qwen3.
 
-1. **ISA Encoding Pack (`rdna4.inc`):** Translate `00-engine/kernels/gfx1100/rdna3.inc` to RDNA 4 (`gfx1201`) encodings (including `s_wait_loadcnt` / `s_wait_dscnt`) and verify byte-for-byte against `llvm-mc -mcpu=gfx1201`.
-2. **Linux `amdkfd` Bring-Up:** Extend `00-engine/kernels/gfx1032/kfd.asm` to accept `gfx_target_version` `120000..120199` and emit `RSRC1_GFX12` / `RSRC2_GFX12` HSA descriptors (Wave32).
+1. Verify the native Linux build with `make -C 00-engine/kernels/gfx1201 verify-static verify-isa`.
+2. Run the KFD device tests and model comparisons on the R9700.
 3. **Qwen4 Native Kernels:** Port Gated DeltaNet, BF16 GEMV/GEMM, 256-expert MoE router + grouped experts, 4-stream Hyper-Connections, PLE gather, and MTP head to RDNA 4.
 4. **[Bare-metal UEFI](00-engine/baremetal/drivers/amd_rdna4/README.md)** Validate the Ring-0 console and discovery table on an R9700. Then implement PSP, SMU, MES, MEC, SDMA and GPUVM behind the GPU HAL on a dedicated test host.
 

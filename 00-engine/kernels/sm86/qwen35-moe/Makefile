@@ -23,7 +23,10 @@ $(BUILD)/decode_quant.inc: base_kernels/kernels_q4k_dp4a_sm86.asm Makefile | $(B
 # P20: the dense pack's SM120 k_swiglu_quant_q8_batch, included by kernels_sm120_prefill.asm only.
 $(BUILD)/swiglu_q8.inc: $(BASE)/kernels_prefill_sm86.asm Makefile | $(BUILD)
 	awk '/^; PREFILL KERNEL / { keep = ($$4 == "4:") } keep { if ($$0 == "align 256") print "KERNEL_ALIGN"; else print; if ($$0 ~ /^k_[a-z0-9_]*:$$/) print "    L2_ENTRY" }' $< > $@
-$(BUILD)/kernels.o: kernels.asm $(BUILD)/sass.flags $(BUILD)/swiglu_q8.inc $(BUILD)/decode_quant.inc kernels_dp4a.asm $(BUILD)/q8_imma.inc kernels_decode.asm kernels_prefill.asm kernels_attention.asm kernels_qwen4.asm kernels_sm120_prefill.asm kernels_sm120_decode.asm sass_qwen35_ext.inc p20_flags.inc $(BASE)/sass_sm86.inc | $(BUILD)
+# The dense pack's K-quant IMMA prefill GEMM core and its GGUF-block loaders.
+$(BUILD)/kq_imma.inc: $(BASE)/q4k/kernels_kq_imma_sm86.inc $(BASE)/q4k/kernels_kq_gguf_sm86.inc $(BASE)/q4k/kernels_mv_gguf_sm86.inc Makefile | $(BUILD)
+	cat $(BASE)/q4k/kernels_kq_imma_sm86.inc $(BASE)/q4k/kernels_kq_gguf_sm86.inc $(BASE)/q4k/kernels_mv_gguf_sm86.inc | awk '{ if ($$0 == "align 256") print "KERNEL_ALIGN"; else print; if ($$0 ~ /^k_[a-z0-9_]*:$$/) print "    L2_ENTRY" }' > $@
+$(BUILD)/kernels.o: kernels.asm resident_top2.inc $(BUILD)/sass.flags $(BUILD)/kq_imma.inc $(BUILD)/swiglu_q8.inc $(BUILD)/decode_quant.inc kernels_dp4a.asm $(BUILD)/q8_imma.inc kernels_decode.asm kernels_mtp_pair.asm conv4_output.inc kernels_prefill.asm kernels_attention.asm kernels_qwen4.asm kernels_sm120_prefill.asm kernels_sm120_decode.asm sass_qwen35_ext.inc p20_flags.inc $(BASE)/sass_sm86.inc | $(BUILD)
 	$(ASM) -o $@ $<
 $(BUILD)/nvrm.o: $(BASE)/nvrm.asm $(BUILD)/sass.flags $(BASE)/nvrm_consts.inc $(BASE)/qmd_v5_table.inc | $(BUILD)
 	$(ASM) -o $@ $<
@@ -37,6 +40,12 @@ $(BUILD)/syscalls.o: $(SHARED)/syscalls.asm $(SHARED)/constants.inc | $(BUILD)
 	$(ASM) -o $@ $<
 $(BUILD)/qwen35: $(OBJS)
 	ld -static -nostdlib -z noexecstack -o $@ $^
+# The engine linked against the tracing NVRM (../../../tools/trace), which
+# records its launch stream without a GPU.
+$(BUILD)/trace_nvrm.o: ../../../tools/trace/trace_nvrm.asm | $(BUILD)
+	nasm -Werror -f elf64 -o $@ $<
+$(BUILD)/qwen35-trace: $(BUILD)/trace_nvrm.o $(OBJS)
+	ld -static -nostdlib -z noexecstack -z muldefs -o $@ $^
 verify: $(BUILD)/qwen35
 	objcopy -O binary -j .rodata $(BUILD)/kernels.o $(BUILD)/sm86.bin
 	$(DISASM) -b SM86 $(BUILD)/sm86.bin >$(BUILD)/sm86.dis
@@ -49,8 +58,19 @@ test-emu:
 	$(MAKE) -C ../dense build/kernels_sm86.o
 	python3 -B -m unittest -v tests/test_sass_emu.py
 
-.PHONY: test-decode-checks
-test-decode-checks:
+.PHONY: test-gguf-ple
+test-gguf-ple: tests/test_gguf_ple.asm gguf_qwen35.asm | $(BUILD)
+	$(ASM) -o $(BUILD)/gguf-ple.o $<
+	ld -z noexecstack $(BUILD)/gguf-ple.o -o $(BUILD)/gguf-ple
+	timeout 10 $(BUILD)/gguf-ple
+
+.PHONY: test-decode-checks test-kv-cover
+test-kv-cover: tests/test_kv_cover.asm kv_cover.inc | $(BUILD)
+	$(ASM) -o $(BUILD)/kv-cover.o $<
+	ld -z noexecstack $(BUILD)/kv-cover.o -o $(BUILD)/kv-cover
+	$(BUILD)/kv-cover
+
+test-decode-checks: test-kv-cover
 	python3 -m py_compile tests/check_d*_decode.py
 
 .PHONY: test-prefill-ref
@@ -77,3 +97,22 @@ $(BUILD)/libpdl_test.so: tests/native_pdl_test.asm host_pdl.inc pdl_whitelist.in
 
 test-pdl: $(BUILD)/libpdl_test.so tests/test_pdl_bake.py
 	python3 -B tests/test_pdl_bake.py $(BUILD)/libpdl_test.so
+
+# GPU checks (need a GPU, so not in CI). Build with the same SASS_DEFINES as the target, e.g.
+#   make SASS_DEFINES=-DSASS_SM120 test-mtp MODEL=qwen4.gguf PLE=qwen4-ple.gguf GPU=0
+# test-mtp checks MTP against --no-mtp on Qwen4; its parity fixes are SM120 only.
+GPU ?= 0
+.PHONY: test-mtp test-long-prefill test-max-seq-hint
+test-mtp: $(BUILD)/qwen35
+	python3 tests/test_mtp.py $(BUILD)/qwen35 "$(MODEL)" "$(PLE)" --gpu $(GPU)
+test-long-prefill: $(BUILD)/qwen35
+	python3 tests/test_long_prefill.py $(BUILD)/qwen35 "$(MODEL)" --gpu $(GPU) $(if $(PLE),--ple-gguf "$(PLE)")
+test-max-seq-hint: $(BUILD)/qwen35
+	python3 tests/test_max_seq_hint.py $(BUILD)/qwen35 "$(MODEL)" --gpu $(GPU) $(if $(PLE),--ple-gguf "$(PLE)")
+
+.PHONY: test-resident-top2
+test-resident-top2: top2_dir = $(BUILD)/top2
+test-resident-top2:
+	$(MAKE) BUILD=$(top2_dir) SASS_DEFINES=-DRESIDENT_TOP2 verify
+	nm -n $(top2_dir)/kernels.o > $(top2_dir)/syms
+	python3 -B tests/test_resident_top2.py $(top2_dir)

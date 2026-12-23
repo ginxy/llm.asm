@@ -32,8 +32,9 @@ verify: media
 	$(PYTHON) tests/rdna4_probe.py
 	$(PYTHON) tests/rdna4_boot.py --vga-fixture
 	$(PYTHON) tests/rdna4_boot.py --disk "$(USB_OUT)"
-	$(PYTHON) tests/rdna4_boot.py --iso "$(ISO_OUT)"
+	$(PYTHON) tests/rdna4_boot.py --iso "$(ISO_OUT)" --capture
 
 clean:
 	rm -rf build/amd-rdna4
+	rm -f build/rdna4-boot.png build/rdna4-test.png
 	rm -f build/amd-rdna4.flags build/rdna4-qemu.log build/llm-asm-amd-rdna4.iso build/llm-asm-amd-rdna4-usb.img
