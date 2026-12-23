@@ -56,7 +56,9 @@ To test the native driver, use the separate `build/r9700/EFI` folder on removabl
 
 #### Other AMD cards
 
-The QEMU shell uses virtual VGA and can boot without a Radeon. The current HIP test and experimental native compute driver target the **R9700**. The **RX 9070 series** has PCI discovery in the standard image. The **RX 7900 XT** is [RDNA 3, `gfx1100`, 20 GiB](https://rocm.docs.amd.com/en/latest/reference/gpu-specs.html). It needs different firmware and GPU code for native boot. For hosted inference try [Vulkan](variants/portable/README.md) with a model and context sized for the card, or the [Linux `gfx1100` engine](00-engine/kernels/gfx1100/README.md). The recorded Linux measurements are for the 7900 XTX. We have not tested the XT here.
+The **Radeon RX 9070 XT** shares the R9700's [RDNA 4 architecture and `gfx1201` instruction set](https://rocm.docs.amd.com/en/latest/reference/gpu-specs.html). It has 16 GiB of VRAM. The QEMU shell uses virtual VGA and the standard EFI probe recognizes RX 9070 series devices (`1002:7550`). A synthetic 16 GiB discovery test passed. Physical RX 9070 XT operation remains unverified.
+
+The HIP test currently selects the R9700 by name. The standalone compute experiment requires an R9700 PCI ID and a 32 GiB VRAM layout. For hosted inference on an RX 9070 XT, try [Vulkan](variants/portable/README.md) with a smaller model or CPU offload. The QEMU `infer` command can query a running local llama.cpp server independently of the HIP test.
 
 ### 1. AMD GPU Port & Multi-Variant Runtime
 - **AMD-Priority GPU Host ([`variants/portable/`](variants/portable/README.md)):** One-command Windows (`deploy.ps1`) and Linux (`deploy.sh`) deployment on **AMD GPUs — including RDNA 4 (`gfx1201`, Radeon AI PRO R9700), RDNA 3 (`gfx1100`), RDNA 2 (`gfx1032`), and CDNA** — alongside NVIDIA CUDA 13.5 and universal Vulkan, with automatic ROCm→Vulkan and CUDA→Vulkan fallback.

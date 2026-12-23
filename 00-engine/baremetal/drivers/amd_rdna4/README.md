@@ -6,7 +6,10 @@ There is no Linux or Windows kernel, KFD, NVIDIA GSP, model file or ROCm
 runtime in the image.
 
 The PCI table covers Radeon AI PRO R9700 (`1002:7551`) and RX 9070 series
-(`1002:7550`). The standard image ends at the `m0>` shell and leaves
+(`1002:7550`). The RX 9070 XT is RDNA 4 `gfx1201` with 16 GiB of VRAM.
+The discovery tests cover this layout with a synthetic device. Both the
+HIP test and native compute command remain restricted to the R9700.
+The standard image ends at the `m0>` shell and leaves
 the GPU firmware and compute queues alone. A separate [experimental R9700
 image](#r9700-compute-experiment) adds a native first-dispatch test.
 **Physical cold boot and native GPU submission are unverified.** No AMD
@@ -68,7 +71,7 @@ file if it differs from `/usr/share/OVMF/OVMF_CODE_4M.fd`.
 The QEMU tests use standard VGA. One test matches that adapter in a private
 copy to exercise GOP enumeration and rejection of incompatible BARs. The
 Unicorn tests run the driver's assembly on synthetic, read-only PCI, MMIO and
-32 GiB VRAM aperture fixtures. Neither test drives a physical Radeon.
+16 GiB and 32 GiB VRAM aperture fixtures. Neither test drives a physical Radeon.
 
 ## Test the R9700 from QEMU on Windows
 

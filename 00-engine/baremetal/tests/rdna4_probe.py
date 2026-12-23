@@ -110,4 +110,15 @@ damaged[255] ^= 1
 for invalid in (damaged, fixture(corrupt=True), fixture(die=254), fixture(count=255),
                 fixture(version=3), bytearray(256)):
     check("Invalid AMD IP", invalid)
-print("Navi 48 synthetic discovery tests PASS")
+# RX 9070 series. Only map the discovery window at the end of 16 GiB,
+# so a hard-coded R9700 offset would fault instead of reading stale data.
+mu.mem_unmap(tmr, 0x3000)
+rx_size = 16 << 30
+tmr = vram + rx_size - 65536
+mu.mem_map(tmr, 0x3000, UC_PROT_READ)
+mu.mem_write(config, pack("<I", 0x75501002))
+mu.mem_write(record+4, pack("<I", 0x75501002))
+check("AMD IP discovery OK", fixture(2, True), aperture=rx_size, mib=16384)
+assert unpack("<Q", mu.mem_read(results, 8))[0] == rx_size
+check("Full VRAM aperture", fixture(), aperture=256 << 20, mib=16384)
+print("Navi 48 synthetic discovery tests PASS (32 GiB and 16 GiB)")
