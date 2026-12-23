@@ -11,6 +11,9 @@
     %ifdef RDNA_AGENT
         %error Separate local and companion targets
     %endif
+    %ifdef RDNA_HOST_HIP
+        %error Standalone inference cannot use the host HIP bridge
+    %endif
     %define TRACE_SECTORS 256
     %define RDNA_NO_HTTP 1
 %elifdef RDNA_AGENT

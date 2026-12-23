@@ -95,6 +95,15 @@ class Tests(unittest.TestCase):
         self.agent.observe(b"AMD RDNA 4 EFI x64")
         self.assertFalse(self.agent.history)
 
+    def test_large_pci_report(self):
+        self.request("diag")
+        self.request("evidence", b"NET: OFFLINE")
+        inventory = (b"PCI seg:BDF=1 device:vendor=0000000029C08086\n"*160
+                     + b"PCI seg:BDF=2 device:vendor=0000000075511002\n"*2)
+        result = self.request("evidence", inventory)
+        self.assertEqual(result.count("1002:7551 AMD R9700"), 1)
+        self.assertLess(self.agent.evidence_size, 4096)
+
     def test_switched_during_diagnosis(self):
         self.request("diag")
         self.request("evidence", b"NET: OFFLINE")
@@ -130,6 +139,13 @@ class Tests(unittest.TestCase):
                      b"Assistant / secret", b"\x1eM0A1 12345678 ask secret", b"G0040002A"):
             self.agent.observe(line)
         self.assertEqual(list(self.agent.facts), ["G0040002A"])
+
+    def test_standalone_log(self):
+        for line in (b"CPU inference FAIL", b"CPU > generated text", b"Invalid RCC_CONFIG_MEMSIZE",
+                     b"USB checkpoint failed.", b"ACPI S5 shutdown"):
+            self.agent.observe(line)
+        self.assertEqual(list(self.agent.facts), ["CPU inference FAIL", "Invalid RCC_CONFIG_MEMSIZE",
+                                                  "USB checkpoint failed.", "ACPI S5 shutdown"])
 
     @patch("reference.fetch")
     def test_references(self, fetch):

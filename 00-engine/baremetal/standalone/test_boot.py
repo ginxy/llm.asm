@@ -1,6 +1,7 @@
 """End-to-end disposable USB boots. No physical drives or model server."""
 import argparse
 import json
+import re
 from pathlib import Path
 import struct
 import subprocess
@@ -15,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tests"))
 from rdna4_vm import qemu_args
 from train import EXAMPLES
-from recover import decode
+from recover import checked_prefix, decode
 
 OUT = ROOT / "build" / "standalone"
 OFFSET = 2048 * 512
@@ -42,7 +43,17 @@ def make_disk(disk, efi, enabled):
         dst.write(part.read_bytes())
 
 
-def boot(disk, enabled=True, corrupt=False):
+REFUSAL = b"Compute unavailable. Requires a cold R9700 with full ReBAR."
+
+
+def check_preflight(output, r9700):
+    assert (REFUSAL in output) == r9700
+    assert (b"preflight compute" in output) == r9700
+    assert b"Experimental R9700 cold start" not in output
+    assert not re.search(rb"(?m)^G[0-9A-F]{8}\r?$", output)
+
+
+def boot(disk, enabled=True, corrupt=False, r9700=False):
     drive = f"if=none,id=stick,file={disk}"
     args = qemu_args(disk.parent, drive)
     args += ["-device", "usb-storage,drive=stick,bootindex=1", "-display", "none",
@@ -70,28 +81,36 @@ def boot(disk, enabled=True, corrupt=False):
 
         try:
             first = wait(b"m0> ")
+            check_preflight(first, r9700)
             for marker in (b"ExitBootServices OK", b"Ring-0 selftest PASS", b"CPU inference PASS",
                            b"USB checkpoints active" if enabled else b"RAM only"):
                 assert marker in first, first[-1200:]
             if corrupt:
-                # Only alter this disposable VM disk. Invalidate the stamp in
-                # every log sector and ensure the next checkpoint refuses it.
+                # Damage the next sector of this disposable VM disk. The
+                # driver must leave it alone, and earlier text must survive.
                 image = disk.read_bytes()
                 name = first.split(b"Log / ")[1][:8]
                 stamps = [i for i in range(0, len(image), 512) if image.startswith(name+b":", i)]
                 assert len(stamps) == 256
+                stamps.sort(key=lambda i: int(image[i+26:i+28], 16))
+                raw = b"".join(image[i:i+512] for i in stamps)
+                filename = name.decode() + ".LOG"
+                length = len(decode(filename, raw))
+                damaged = (length+2)//480
                 with disk.open("r+b", buffering=0) as f:
-                    for i in stamps:
-                        f.seek(i)
-                        f.write(b"!")
+                    f.seek(stamps[damaged])
+                    f.write(b"!")
                 command("infer", b"USB checkpoint failed")
                 command("log", b"USB checkpoint failed")
                 vm.stdin.write(b"shutdown\n")
                 vm.stdin.flush()
                 assert vm.wait(timeout=15) == 0
                 after = disk.read_bytes()
-                assert all(after[i] == 33 for i in stamps)
+                assert after[stamps[damaged]] == 33
+                prefix, bad = checked_prefix(filename, b"".join(after[i:i+512] for i in stamps))
+                assert bad == damaged and b"CPU inference PASS" in prefix
                 return
+            command("preflight", REFUSAL if r9700 else b"Unknown command")
             for words, line in EXAMPLES:
                 command("ask " + words.split()[0].upper() + "?", line.encode())
             command("ask xyz", b"Unknown topic")
@@ -150,11 +169,11 @@ def keyboard_reboot(disk, old_name, old_raw):
     print("USB keyboard and previous log retained PASS", flush=True)
 
 
-def test(efi, enabled):
+def test(efi, enabled, r9700):
     with tempfile.TemporaryDirectory(dir=OUT) as tmp:
         disk = Path(tmp) / "stick.img"
         make_disk(disk, efi, enabled)
-        boot(disk, enabled)
+        boot(disk, enabled, r9700=r9700)
         with PyFatFS(str(disk), offset=OFFSET, read_only=True) as fs:
             assert fs.readbytes("KEEP.TXT") == b"unrelated user data"
             assert fs.readbytes("EFI/BOOT/BOOTX64.EFI") == efi
@@ -164,6 +183,7 @@ def test(efi, enabled):
                 raw = fs.readbytes(logs[0])
                 assert len(raw) == 131072
                 trace = decode(logs[0], raw)
+                check_preflight(trace.split(b"m0> ", 1)[0], r9700)
                 (OUT / logs[0]).write_bytes(raw)
                 (OUT / "recovered.txt").write_bytes(trace.rstrip())
                 for marker in (b"before PCI discovery", b"ExitBootServices OK", b"CPU inference PASS",
@@ -177,12 +197,13 @@ def test(efi, enabled):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("efi", type=Path)
+    parser.add_argument("--r9700", action="store_true", help="Require boot and shell preflight refusal on QEMU")
     options = parser.parse_args()
     image = options.efi.read_bytes()
-    test(image, True)
-    test(image, False)
+    test(image, True, options.r9700)
+    test(image, False, options.r9700)
     with tempfile.TemporaryDirectory(dir=OUT) as tmp:
         disk = Path(tmp) / "fault.img"
         make_disk(disk, image, True)
-        boot(disk, corrupt=True)
+        boot(disk, corrupt=True, r9700=options.r9700)
     print("Changed sectors rejected PASS")

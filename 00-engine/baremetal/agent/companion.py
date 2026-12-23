@@ -23,7 +23,10 @@ FACTS = ("ExitBootServices OK", "ACPI RSDP=", "USB:", "NET:", "No Navi 48",
          "Navi 48 PCI ID", "Ring-0 selftest", "Boot environment:", "PCI devices=",
          "M0 ERROR", "GOP base=", "exception vector=", "selftest FAIL",
          "R9700 preflight", "R9700 compute", "Invalid AMD", "Experimental R9700",
-         "Compute stopped.", "Compute unavailable.", "Compute refused.", "stage=")
+         "Compute stopped.", "Compute unavailable.", "Compute refused.", "stage=",
+         "CPU inference ", "No supported AMD", "AMD IP", "Radeon ", "VRAM MiB=",
+         "Invalid RCC_", "Full VRAM", "Expected GC", "AMD PCI", "AMD VRAM",
+         "GOP framebuffer", "Log /", "Log full", "USB checkpoint", "ACPI S5 shutdown")
 FAILURES = (OSError, HTTPException, ValueError, KeyError, IndexError, TypeError, AttributeError)
 
 
@@ -91,13 +94,15 @@ PCI_NAMES = {
 }
 
 
-def decode_pci(text):
-    devices = []
+def known_devices(text):
     for dev, vendor in re.findall(r"DEVICE:VENDOR=0{8}([0-9A-F]{4})([0-9A-F]{4})", text.upper()):
         key = vendor + ":" + dev
         if key in PCI_NAMES:
-            devices.append(f"{key} {PCI_NAMES[key]}")
-    return ", ".join(dict.fromkeys(devices))
+            yield f"{key} {PCI_NAMES[key]}"
+
+
+def decode_pci(text):
+    return ", ".join(dict.fromkeys(known_devices(text)))
 
 
 class Companion:
@@ -116,6 +121,7 @@ class Companion:
         self.identity = None
         self.evidence_text = ""
         self.devices = ""
+        self.pci_names = {}
         self.active = None
         self.collecting = False
         self.evidence = []
@@ -143,6 +149,13 @@ class Companion:
                 if mode:
                     text = f"GOP display {int(mode[1], 16)}x{int(mode[2], 16)} pixels"
             self.facts.append(printable(text, 220))
+        if self.collecting and self.active and self.active[2] == "pci":
+            # Scan the whole workstation inventory without retaining its BARs.
+            # The set of recognized names is bounded by PCI_NAMES.
+            if text.startswith("PCI seg:BDF="):
+                for device in known_devices(text):
+                    self.pci_names[device] = None
+            return
         if self.collecting and self.evidence_size < 4096:
             value = printable(text, min(512, 4096 - self.evidence_size))
             self.evidence.append(value)
@@ -162,6 +175,7 @@ class Companion:
             if command == "begin":
                 if self.active and tag == self.active[0]:
                     self.collecting = True
+                    self.pci_names.clear()
                     self.evidence, self.evidence_size = [], 0
                 continue
             send(b"\x83")  # acknowledge before any blocking loopback call
@@ -183,7 +197,7 @@ class Companion:
             self.active = None
             evidence = "\n".join(self.evidence)
             if tool == "pci":
-                self.devices = decode_pci(evidence)
+                self.devices = ", ".join(self.pci_names)
                 evidence = self.devices or "No recognized device IDs in this snapshot."
             self.evidence_text += "\n" + tool + ":\n" + evidence
             return self.answer(tag, question, diagnostic=True, allow_tool=tool == "network")

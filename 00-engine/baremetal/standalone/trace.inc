@@ -7,7 +7,7 @@ trace_title: db 'Log / ',0
 trace_off: db 'Log / RAM only. Check M0LOG.ON and boot media.',13,10,0
 trace_offline: db ' / firmware snapshot only. USB phase=',0
 trace_on: db ' / USB checkpoints active',13,10,0
-trace_error: db 'USB checkpoint failed. Keeping last verified snapshot.',13,10,0
+trace_error: db 'USB checkpoint failed. Log may be incomplete. Photograph the screen.',13,10,0
 trace_full: db 'Log full. Initial 122880 bytes retained.',13,10,0
 trace_early_msg: db 'EFI / before PCI discovery',13,10,0
 trace_final_msg: db 'EFI / leaving firmware file services',13,10,0

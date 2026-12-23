@@ -62,7 +62,7 @@ QEMU and 4 MiB OVMF. Follow the [AMD build instructions](../drivers/amd_rdna4/RE
 for the firmware path and OVMF settings. The first target needs no AMD blobs.
 
 ```sh
-python -m pip install numpy "setuptools<81" pyfatfs==1.1.0
+python -m pip install numpy unicorn "setuptools<81" pyfatfs==1.1.0
 make TARGET=amd-rdna4 standalone-verify
 make TARGET=amd-rdna4 standalone-r9700-verify AMD_FW_DIR=/path/to/linux-firmware/amdgpu
 ```
@@ -76,11 +76,20 @@ FAT32 USB test drive. Keep the applicable license files with the image.
 | `r9700/EFI/BOOT/BOOTX64.EFI` | Same features plus pinned R9700 firmware and the optional compute experiment |
 | `M0LOG.ON` | Opt in to recording. First eight ASCII bytes must be `M0TRACE1` |
 
+[test_hardware.py](test_hardware.py) runs the assembled code in Unicorn
+with a stuck timer, unavailable USB registers, controller startup and
+shutdown timeouts, temporary and persistent storage errors, and fragmented
+or invalid FAT chains. Run `make TARGET=amd-rdna4 standalone-checks` for
+these tests and the recovery tests without starting QEMU.
+
 [test_boot.py](test_boot.py) boots a disposable MBR FAT32 USB device on
 Q35/OVMF, checks every training topic, reads the saved transcript, boots
 again with PS/2 disabled, types over USB HID and checks that the previous
 file is unchanged. It also tests missing opt-in and externally modified
-sectors. No physical disk, passthrough GPU or model server is used.
+sectors. The R9700 suite requires an automatic preflight refusal on
+virtual VGA, verifies that refusal in the saved log and checks the manual
+preflight command. Both suites reject unexpected active compute markers.
+No physical disk, passthrough GPU or model server is used.
 
 ## Recover a session
 
@@ -93,6 +102,13 @@ python 00-engine/baremetal/standalone/recover.py X:/M0ABCDEF.LOG --out 00-engine
 
 The first command prints selected observations for each boot. The second
 extracts a plain-text transcript without overwriting an existing export.
+If a damaged or truncated recording fails that check, try
+`python 00-engine/baremetal/standalone/recover.py X:/M0ABCDEF.LOG --salvage --out 00-engine/baremetal/build/recovered`.
+The reader stops at the first missing, short or mismatched sector and labels
+the recovered prefix `.partial.txt`. An unreadable first sector leaves no
+prefix. Headers identify the boot and sector order. They cannot verify
+the text inside a sector or detect every torn write.
+
 The optional [companion review](../agent/README.md) accepts that text file.
 **Logs include console input, hardware identifiers and addresses.** Avoid
 secrets. Review the file before sharing. No dump of RAM, model weights or
@@ -115,6 +131,10 @@ other USB files is collected. Remove the marker to disable future recording.
   immediately before writing. Each write is read back. A mismatch stops
   recording. Leave the drive connected throughout. The stamps detect mix-ups
   and are not authentication or a guarantee against hardware failure.
+  A controller with unverified register ranges is skipped. Storage detection
+  retries briefly after reset, including when the keyboard is already ready.
+  Before recording, the driver checks the partition and FAT32 volume limits,
+  the selected FAT and the end of the allocated file chain.
 - The first 120 KiB of console text fits. Checkpoints follow USB startup,
   self-test, model generation, GPU discovery, preflight and each completed
   command. Active compute stage markers and fatal exceptions trigger
@@ -125,5 +145,5 @@ other USB files is collected. Remove the marker to disable future recording.
   means USB recording did not take over. Phase 0 indicates no usable
   controller or storage interface, 1 device readiness, 2 partition lookup,
   3 FAT32 geometry, 4 directory search and 5 cluster mapping. A checkpoint
-  failure after attachment leaves the last readable data. Photograph the
+  can fail after updating only part of the file. Photograph the
   screen or use COM1 at 115200 8N1 when recording is unavailable.

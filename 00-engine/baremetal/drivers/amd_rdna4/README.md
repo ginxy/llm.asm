@@ -243,7 +243,10 @@ The regular `make TARGET=amd-rdna4 verify` needs no AMD firmware.
   run with standard VGA, and exercises the shell, USB keyboard and reset.
 - Unicorn runs the NASM control flow against synthetic discovery records,
   MMIO and VRAM. The fixture checks firmware selection, page entries, queue
-  addresses, packets, results and error handling. It supplies the responses
+  addresses, packets, results and error handling. The CPU regenerates RMSNorm
+  inputs by index and checks both input buffers after dispatch. Every output
+  starts as a NaN so a skipped write fails even where zero is expected.
+  Fixtures include clobbered inputs and an unwritten zero. The simulator supplies the responses
   and result vectors itself. It cannot establish hardware compatibility.
 - On Windows with NASM, AMD HIP 7 and COMGR 3, run
   `python tests/rdna4_hip.py` from the same directory. It uses the installed

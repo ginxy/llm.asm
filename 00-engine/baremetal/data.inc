@@ -85,6 +85,8 @@ k_xk_run:   db ` run-timeout`,0
 k_xk_nokbd: db ` - no keyboard\r\n`,0
 k_xk_hub:   db `hub`,0
 k_xk_nodma: db `USB: no DMA memory for xHCI\r\n`,0
+k_xk_unmapped: db 'USB: skipping unverified xHCI register window',13,10,0
+k_xk_handoff: db ' firmware ownership timeout',13,10,0
 k_xk_noctl: db `USB: no xHCI controller found\r\n`,0
 prompt: db `m0> `,0
 %ifdef GPU_TARGET_GFX1201

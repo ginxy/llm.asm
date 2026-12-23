@@ -72,6 +72,7 @@ net_calibrate_tsc:
     mov r8,rax                          ; tsc0
     mov [net_tsc_base],rax
     mov dx,[timer_port]
+    mov r9d,16384                       ; independent bound if the PM clock stalls
 .wait20:
     mov ecx,1000
 .p:
@@ -83,7 +84,11 @@ net_calibrate_tsc:
     sub eax,ebx
     and eax,0xffffff
     cmp eax,71591                       ; 20 ms @ 3,579,545 Hz
-    jb .wait20
+    jae .measured
+    dec r9d
+    jnz .wait20
+    jmp .fallback
+.measured:
     mov r9d,eax
     rdtsc
     shl rdx,32

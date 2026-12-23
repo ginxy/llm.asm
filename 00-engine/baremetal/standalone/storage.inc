@@ -246,15 +246,61 @@ disk_scsi:
     jne .bad
     cmp byte [r15+D_CSW+12],1
     jne .bad
-    xor eax,eax
-    mov dl,3
-    mov ecx,18
-    jmp disk_scsi
+    mov eax,1                           ; TUR check condition, request sense
+    clc
+    ret
 .ok:
+    xor eax,eax
     clc
     ret
 .bad:
     stc
+    ret
+
+; A successful REQUEST SENSE only describes the last failure. A fresh
+; TEST UNIT READY must actually succeed before capacity or sector I/O.
+disk_ready:
+    mov r12d,12
+.try:
+    xor eax,eax
+    xor edx,edx
+    xor ecx,ecx
+    call disk_scsi
+    jc .bad
+    test eax,eax
+    jz .ok
+    xor eax,eax
+    mov dl,3
+    mov ecx,18
+    call disk_scsi
+    jc .bad
+    mov al,[r15+D_BUF]
+    and al,0x7f
+    cmp al,0x70                         ; current fixed-format sense
+    je .fixed
+    cmp al,0x72                         ; current descriptor-format sense
+    jne .bad
+    mov al,[r15+D_BUF+1]
+    jmp .key
+.fixed:
+    mov al,[r15+D_BUF+2]
+.key:
+    and al,15
+    cmp al,2                            ; NOT READY
+    je .retry
+    cmp al,6                            ; UNIT ATTENTION
+    jne .bad
+.retry:
+    dec r12d
+    jz .bad
+    mov ecx,100
+    call xk_mdelay
+    jmp .try
+.bad:
+    stc
+    ret
+.ok:
+    clc
     ret
 
 ; FAT32 read-only traversal. No FAT, directory, partition or boot record writes.
@@ -269,10 +315,7 @@ trace_attach:
     cmp dword [r14+D_IN+XP_SLOT],0
     je .out
     mov dword [disk_phase],1
-    xor eax,eax
-    xor edx,edx                        ; TEST UNIT READY after the port reset
-    xor ecx,ecx
-    call disk_scsi
+    call disk_ready
     jc .out
     xor eax,eax
     mov dl,0x25                       ; READ CAPACITY(10)
@@ -284,6 +327,8 @@ trace_attach:
     jne .out
     mov eax,[rbp]
     bswap eax
+    cmp eax,-1                          ; requires READ CAPACITY(16)
+    je .out
     mov [disk_last],eax
     mov dword [disk_phase],2
     xor eax,eax
@@ -305,6 +350,15 @@ trace_attach:
     cmp eax,[disk_last]
     ja .out
     mov [disk_base],eax
+    mov ecx,[rbp+458]                   ; MBR partition length in sectors
+    test ecx,ecx
+    jz .out
+    dec ecx
+    add ecx,eax
+    jc .out
+    cmp ecx,[disk_last]
+    ja .out
+    mov [disk_last],ecx
     call disk_read
     jc .out
 .volume:
@@ -313,10 +367,21 @@ trace_attach:
     jne .out
     cmp word [rbp+11],512
     jne .out
+    cmp dword [rbp+17],0                ; no fixed root or 16-bit sector count
+    jne .out
     cmp word [rbp+22],0
     jne .out
     cmp dword [rbp+82],'FAT3'
     jne .out
+    mov eax,[rbp+32]                    ; BPB_TotSec32 within partition
+    test eax,eax
+    jz .out
+    dec eax
+    add eax,[disk_base]
+    jc .out
+    cmp eax,[disk_last]
+    ja .out
+    mov [disk_last],eax
     movzx eax,byte [rbp+13]
     test eax,eax
     jz .out
@@ -325,15 +390,33 @@ trace_attach:
     jnz .out
     mov [disk_spc],eax
     movzx eax,word [rbp+14]
+    test eax,eax
+    jz .out
     add eax,[disk_base]
     jc .out
     mov [disk_fat],eax
+    cmp dword [rbp+36],0
+    je .out
+    add eax,[rbp+36]
+    jc .out
+    mov [disk_fat_end],eax
+    test word [rbp+40],0x80
+    jz .mirrored
+    test word [rbp+40],15               ; never follow an inactive FAT
+    jnz .out
+.mirrored:
     movzx eax,byte [rbp+16]
+    test eax,eax
+    jz .out
+    cmp eax,2
+    ja .out
     mul dword [rbp+36]
     test edx,edx
     jnz .out
     add eax,[disk_fat]
     jc .out
+    cmp eax,[disk_last]
+    ja .out
     mov [disk_data],eax
     mov eax,[rbp+44]
     mov [disk_cluster],eax
@@ -396,6 +479,11 @@ trace_attach:
     jc .out
     jmp .file
 .ready:
+    ; A cycle, cross-linked continuation or overlong chain cannot end here.
+    call .next
+    jc .out
+    cmp dword [disk_cluster],0x0ffffff8
+    jb .out
     mov dword [disk_phase],6
     mov byte [trace_live],1
     jmp trace_flush
@@ -426,7 +514,7 @@ trace_attach:
     shr eax,7
     add eax,[disk_fat]
     jc .bad
-    cmp eax,[disk_data]
+    cmp eax,[disk_fat_end]
     jae .bad
     call disk_read
     jc .bad

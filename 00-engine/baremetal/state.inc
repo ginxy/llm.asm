@@ -383,8 +383,9 @@ efi_conout_en:      resb 1
 is_hypervisor:      resb 1
 xhci_active:        resb 1
 xhci_count:         resd 1
-xhci_ecam:          resq 2
-xhci_bar0:          resq 2
+XHCI_MAX_CONTROLLERS equ 8
+xhci_ecam:          resq XHCI_MAX_CONTROLLERS
+xhci_record:        resq XHCI_MAX_CONTROLLERS
 xhci_dma_pa:        resq 1
 xhci_kbuf_head:     resd 1
 xhci_kbuf_tail:     resd 1

@@ -185,7 +185,7 @@ def review(path, model):
     # Replay observations only. Recorded protocol frames cannot request actions.
     agent = Companion(model, lambda _: None)
     with path.open("rb") as src:
-        src.seek(max(0, path.stat().st_size - 65536))
+        src.seek(max(0, path.stat().st_size - 131072))
         for line in src:
             agent.observe(line)
     if not agent.facts:

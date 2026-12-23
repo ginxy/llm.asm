@@ -257,23 +257,13 @@ scan_pci:
     cmp eax,0x0c0330
     jne .record
     mov eax,[xhci_count]
-    cmp eax,2
+    cmp eax,XHCI_MAX_CONTROLLERS
     jae .record
     lea r10,[xhci_ecam]
     mov [r10+rax*8],rsi
-    ; Read 64-bit BAR0 for xHCI MMIO registers
-    mov r8d,[rsi+16]
-    mov r9d,r8d
-    and r8d,-16
-    and r9d,6
-    cmp r9d,4
-    jne .xhci_b32
-    mov r9d,[rsi+20]
-    shl r9,32
-    or r8,r9
-.xhci_b32:
-    lea r10,[xhci_bar0]
-    mov [r10+rax*8],r8
+    ; Use the same record and firmware-verified span that build_tables maps.
+    lea r10,[xhci_record]
+    mov [r10+rax*8],rdi
     inc dword [xhci_count]
 .record:
     mov ax,[r13+8]

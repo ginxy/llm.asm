@@ -137,9 +137,17 @@ the latest boot log on the stick.
 python 00-engine/baremetal/standalone/recover.py X:/
 ```
 
+If the reader reports a missing or inconsistent sector, use the actual
+filename in the following command. It exports only the complete sectors
+before the first damaged header and marks the transcript as partial.
+
+```powershell
+python 00-engine/baremetal/standalone/recover.py X:/M0ABCDEF.LOG --salvage --out 00-engine/baremetal/build/recovered
+```
+
 Each new `M0xxxxxx.LOG` holds up to 120 KiB of console text in a 128 KiB file.
 [Recovery instructions](00-engine/baremetal/standalone/README.md#recover-a-session)
-explain how to extract a transcript. A lockup may leave only the preceding
-checkpoint. Keep a photo if the machine stops early. QEMU validated the
+explain how to extract a transcript. A lockup may interrupt a checkpoint
+and leave an incomplete file. Keep a photo if the machine stops early. QEMU validated the
 software path, including two consecutive USB boots. Actual ASUS firmware,
 physical storage and native Radeon operation still need testing.

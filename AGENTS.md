@@ -26,10 +26,12 @@ root, run `python 00-engine/baremetal/standalone/recover.py X:/` with its
 current letter. Only `M0xxxxxx.LOG` files are relevant. The logs may contain
 typed input and hardware details. Keep raw transcripts and local builds
 private. A vector 3 followed by `Ring-0 selftest PASS` is intentional.
-The last saved checkpoint can precede a freeze.
+The last saved checkpoint can precede a freeze. If a log has a damaged
+sector or truncated tail, run the reader with `--salvage` to inspect only
+the contiguous prefix. Its sector headers do not validate payload contents.
 
 From `00-engine/baremetal`, run `make TARGET=amd-rdna4 standalone-verify`
-for the firmware-free QEMU suite. The R9700 edition needs the
+for the firmware-free QEMU and Unicorn suites. The R9700 edition needs the
 [pinned firmware](00-engine/baremetal/drivers/amd_rdna4/README.md#build-locally).
 Use the dedicated test medium for physical work.
 

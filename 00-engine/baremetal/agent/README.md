@@ -85,7 +85,8 @@ virtual VGA. Use `status`, `pci` and `net` for direct observations.
 2. The guest reports environment, USB, PCI count, GPU presence and network
    state. The local model may request one extra report from the cached PCI
    table, ACPI addresses or CPU PAT configuration. It can also stop there.
-3. The companion recognizes selected PCI IDs and shows their names separately
+3. The companion scans the full PCI report, keeping only known device names
+   so a long inventory cannot hide a supported adapter. It shows these separately
    from model advice. It sends the observations to the model for a reply.
    The guest displays the reply and returns to the prompt.
 
@@ -113,7 +114,7 @@ After a hang or shutdown, substitute your session folder below.
 python agent/run.py --review build/rdna-agent/logs/SESSION/serial.log
 ```
 
-Review reads the last 64 KiB, prints recognized observations and asks the
+Review reads the last 128 KiB, prints recognized observations and asks the
 local model for a summary. It does not replay commands. An intentional INT3
 followed by a passing Ring-0 self-test is recorded as a successful check.
 

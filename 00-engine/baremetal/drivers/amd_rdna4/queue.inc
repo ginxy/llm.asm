@@ -85,9 +85,9 @@
     mov [r13+KARGS+80],rax
     mov dword [r13+KARGS+88],1024
     mov dword [r13+KARGS+92],__float32__(1.0e-5)
-    xor ecx,ecx
-    pxor xmm2,xmm2
-.inputs:
+    ; Regenerate the input pair from the index on both sides of dispatch.
+    ; A corrupt kernel must not be able to change the CPU's reference.
+%macro rms_input_pair 0
     mov eax,ecx
     xor edx,edx
     mov edi,17
@@ -95,17 +95,23 @@
     sub edx,8
     cvtsi2ss xmm0,edx
     mulss xmm0,[one_eighth]
-    movss [r13+RMS_X+rcx*4],xmm0
-    mulss xmm0,xmm0
-    addss xmm2,xmm0
     mov eax,ecx
     xor edx,edx
     mov edi,5
     div edi
     inc edx
-    cvtsi2ss xmm0,edx
-    mulss xmm0,[quarter]
-    movss [r13+RMS_W+rcx*4],xmm0
+    cvtsi2ss xmm1,edx
+    mulss xmm1,[quarter]
+%endmacro
+    xor ecx,ecx
+    pxor xmm2,xmm2
+.inputs:
+    rms_input_pair
+    movss [r13+RMS_X+rcx*4],xmm0
+    movss [r13+RMS_W+rcx*4],xmm1
+    mov dword [r13+RMS_OUT+rcx*4],0x7fc00000 ; even zero outputs must be written
+    mulss xmm0,xmm0
+    addss xmm2,xmm0
     inc ecx
     cmp ecx,1024
     jb .inputs
@@ -152,8 +158,14 @@
     lea eax,[rcx+rcx*2+17]
     cmp [r13+INT_OUT+rcx*4],eax
     jne .mismatch
-    movss xmm0,[r13+RMS_X+rcx*4]
-    mulss xmm0,[r13+RMS_W+rcx*4]
+    rms_input_pair
+    movd eax,xmm0
+    cmp eax,[r13+RMS_X+rcx*4]
+    jne .mismatch
+    movd eax,xmm1
+    cmp eax,[r13+RMS_W+rcx*4]
+    jne .mismatch
+    mulss xmm0,xmm1
     divss xmm0,xmm2
     subss xmm0,[r13+RMS_OUT+rcx*4]
     movd eax,xmm0

@@ -6,7 +6,7 @@
 ; standard PCIe xHCI controllers, and QEMU qemu-xhci after ExitBootServices.
 ;
 ; Expects from loader.asm / discovery.inc / state.inc:
-;   xhci_count, xhci_ecam[2], xhci_bar0[2] (BAR0 already mapped UC by build_tables)
+;   xhci_count, xhci_ecam, xhci_record, bar_lengths (BAR0 mapped UC by build_tables)
 ;   xhci_dma_pa (XK_DMA_PAGES * 4 KiB physical DMA block < 4 GiB, 4 KiB aligned)
 ;
 ; Prints one line per controller, e.g.
@@ -589,12 +589,23 @@ xhci_kbd_init:
 .probe_ctrl:
     lea rax,[xhci_ecam]
     mov r12,[rax+rbp*8]
-    lea rax,[xhci_bar0]
-    mov r13,[rax+rbp*8]
     test r12,r12
     jz .ctrl_skip
+    lea rax,[xhci_record]
+    mov rax,[rax+rbp*8]
+    mov r13,[rax+8]
     test r13,r13
-    jz .ctrl_skip
+    jz .unmapped
+    lea rdx,[pci_list]
+    sub rax,rdx
+    lea rdx,[bar_lengths]
+    mov r11,[rdx+rax+8]
+    cmp r11,0x20                       ; fixed capability registers
+    jb .unmapped
+    test byte [r12+16],1               ; reject an I/O BAR
+    jnz .unmapped
+    add r11,r13                        ; exclusive MMIO limit
+    jc .unmapped
 
     ; Zero rings, contexts, state and the scratchpad array
     mov rdi,r15
@@ -625,10 +636,8 @@ xhci_kbd_init:
     mov [r12+0xd0],eax                  ; XUSB2PR: route USB2 ports to xHCI
 .no_intel_route:
 
-    ; Enable PCI Memory Space + Bus Master (0x0006)
-    mov ax,[r12+4]
-    or ax,6
-    mov [r12+4],ax
+    ; Enable memory decoding first. Defer bus mastering until after reset.
+    or word [r12+4],2
 
     lea rdi,[k_xk_hdr]
     call xk_say
@@ -637,14 +646,23 @@ xhci_kbd_init:
 
     ; Parse Capability registers
     movzx eax,byte [r13]                ; CAPLENGTH
+    cmp eax,0x20
+    jb .unmapped
     lea rax,[r13+rax]
     mov [r14+XS_OP],rax
     mov eax,[r13+4]                     ; HCSPARAMS1
     mov ecx,eax
     and ecx,0xff
+    jz .unmapped
     mov [r14+XS_MAXSLOTS],ecx
     shr eax,24
+    jz .unmapped
     mov [r14+XS_MAXPORTS],eax
+    shl eax,4
+    mov rdx,[r14+XS_OP]
+    lea rdx,[rdx+rax+0x400]
+    cmp rdx,r11
+    ja .unmapped
     mov eax,[r13+0x10]                  ; HCCPARAMS1
     mov ebx,eax
     mov ecx,32
@@ -657,10 +675,17 @@ xhci_kbd_init:
     and eax,~3
     lea rax,[r13+rax]
     mov [r14+XS_DB],rax
+    mov ecx,[r14+XS_MAXSLOTS]
+    lea rdx,[rax+rcx*4+4]
+    cmp rdx,r11
+    ja .unmapped
     mov eax,[r13+0x18]                  ; RTSOFF
     and eax,~0x1f
     lea rax,[r13+rax]
     mov [r14+XS_RT],rax
+    add rax,0x40                       ; interrupter zero through ERDP
+    cmp rax,r11
+    ja .unmapped
 
     ; BIOS -> OS ownership handoff (USBLEGSUP extended cap ID=1)
     mov eax,ebx
@@ -668,17 +693,25 @@ xhci_kbd_init:
     jz .no_handoff
     lea rdx,[r13+rax*4]
 .ext_lp:
+    lea rax,[rdx+4]
+    cmp rax,r11
+    ja .unmapped
     mov eax,[rdx]
     cmp al,1
     jne .ext_next
+    lea rax,[rdx+8]
+    cmp rax,r11
+    ja .unmapped
     or dword [rdx],(1<<24)              ; HC OS Owned Semaphore
     mov rdi,rdx
     mov esi,(1<<16)                     ; HC BIOS Owned Semaphore
     xor edx,edx
     mov ecx,1000
     call xk_mmio_wait
-    mov rdx,rdi
-    and dword [rdx],~(1<<16)
+    mov rdx,rdi                        ; actual legacy capability in the chain
+    test eax,eax
+    lea rdi,[k_xk_handoff]
+    jnz .ctrl_fail
     mov eax,[rdx+4]                     ; USBLEGCTLSTS: disable SMIs
     and eax,0x000e0000
     or eax,0xe0000000
@@ -724,6 +757,7 @@ xhci_kbd_init:
     jnz .ctrl_fail
 
     ; Configure MaxSlotsEn (cap at 32)
+    or word [r12+4],4
     mov eax,[r14+XS_MAXSLOTS]
     cmp eax,32
     jbe .ms_ok
@@ -795,7 +829,7 @@ xhci_kbd_init:
     call xk_mmio_wait
     lea rdi,[k_xk_run]
     test eax,eax
-    jnz .ctrl_fail
+    jnz .stop_controller
     lea rdi,[k_xk_ports]
     call xk_say
     mov eax,[r14+XS_MAXPORTS]
@@ -912,6 +946,13 @@ xhci_kbd_init:
 .kept:
     lea eax,[r12d-1]
     bts [r14+XS_SEEN],rax
+%ifdef RDNA_STANDALONE
+    cmp byte [trace_early],0
+    je .check_hid
+    cmp dword [r14+D_IN+XP_SLOT],0
+    je .port_next
+.check_hid:
+%endif
     cmp dword [r14+XS_PIPE_M+XP_SLOT],0
     je .port_next
     cmp dword [rsp],-2                  ; fallback pass: mouse found, no keyboard expected
@@ -937,7 +978,19 @@ xhci_kbd_init:
     ; With a keyboard the pass that found it also looked at every other port
     ; for a mouse: stop here, a missing mouse must not slow the boot.
     cmp dword [r14+XS_PIPE_K+XP_SLOT],0
+    je .retry
+%ifdef RDNA_STANDALONE
+    ; Flash drives may reappear later than a keyboard after controller reset.
+    cmp byte [trace_early],0
+    je .scan_end
+    cmp dword [r14+D_IN+XP_SLOT],0
     jne .scan_end
+    cmp dword [r14+XS_SCAN],XK_SCAN_PASSES-1
+    jae .scan_end
+%else
+    jmp .scan_end
+%endif
+.retry:
     inc dword [r14+XS_SCAN]
     cmp dword [r14+XS_SCAN],XK_SCAN_PASSES
     jae .passes_done
@@ -989,9 +1042,24 @@ xhci_kbd_init:
 .ctrl_halt:
     ; No keyboard on this controller: halt it cleanly before trying next
     lea rdi,[k_xk_nokbd]
+.stop_controller:
     call xk_say
     mov rbx,[r14+XS_OP]
     and dword [rbx],~1
+    ; Do not reuse live DMA rings on a second controller.
+    lea rdi,[rbx+4]
+    mov esi,1
+    mov edx,1
+    mov ecx,200
+    call xk_mmio_wait
+    test eax,eax
+    jz .ctrl_skip
+    lea rdi,[k_xk_halt]
+    call xk_say
+    jmp .done
+.unmapped:
+    lea rdi,[k_xk_unmapped]
+    call xk_say
 .ctrl_skip:
     cmp dword [rsp],-2                  ; fallback pass failed: do not re-scan other controllers
     je .done
@@ -1832,6 +1900,13 @@ xk_hub_scan:
     mov dword [rsp+4],1
     call xk_port_tag
     call xk_got_tag
+%ifdef RDNA_STANDALONE
+    cmp byte [trace_early],0
+    je .check_hid
+    cmp dword [r14+D_IN+XP_SLOT],0
+    je .hp_next
+.check_hid:
+%endif
     cmp dword [r14+XS_PIPE_K+XP_SLOT],0
     je .hp_next
     cmp dword [r14+XS_PIPE_M+XP_SLOT],0

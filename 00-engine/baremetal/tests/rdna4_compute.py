@@ -183,7 +183,17 @@ def run(mode, expected):
             x, w = (unpack("<1024f", mu.mem_read(work+o, 4096)) for o in (0x144000, 0x145000))
             norm = math.sqrt(sum(v*v for v in x)/1024 + 1e-5)
             mu.mem_write(work+0x143000, pack("<1024I", *(3*i+17 for i in range(1024))))
-            mu.mem_write(work+0x146000, pack("<1024f", *(a*b/norm for a, b in zip(x, w))))
+            assert mu.mem_read(work+0x146000, 4096) == pack("<I", 0x7fc00000)*1024
+            output = pack("<1024f", *(a*b/norm for a, b in zip(x, w)))
+            if mode == "unwritten-zero":
+                # Leave the first true zero (lane 8) untouched.
+                mu.mem_write(work+0x146000, output[:32])
+                mu.mem_write(work+0x146024, output[36:])
+            elif mode == "clobbered":
+                mu.mem_write(work+0x144000, bytes(4096))
+                mu.mem_write(work+0x146000, bytes(4096))
+            else:
+                mu.mem_write(work+0x146000, output)
             if mode == "nan":
                 put(work+0x146004, 0x7fc00000)
             put(work+0x132018, 0x1201)
@@ -213,6 +223,8 @@ def run(mode, expected):
         mu.mem_write(used+1, b"\x00")
     result = call()
     assert result.startswith(expected), (mode, result, hex(get(stage)), hex(get(stage+4)))
+    if mode in ("clobbered", "unwritten-zero"):
+        assert get(stage) == 7 and get(stage+4) == (8 if mode == "unwritten-zero" else 0)
     if mode in ("busy", "wrong-psp", "bad-segment"):
         assert not writes and not mu.mem_read(used, 1)[0]
     else:
@@ -232,5 +244,5 @@ for case in ("bad-segment", "wrong-psp"):
 run("busy", "Compute refused")
 for case in ("cold", "alive", "sdma0"):
     run(case, "R9700 compute PASS")
-for case in ("timeout", "psp-error", "nan", "no-fence"):
+for case in ("timeout", "psp-error", "nan", "no-fence", "unwritten-zero", "clobbered"):
     run(case, "Compute stopped. Power cycle")

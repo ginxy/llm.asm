@@ -18,6 +18,7 @@ disk_status: resd 1
 disk_last: resd 1
 disk_base: resd 1
 disk_fat: resd 1
+disk_fat_end: resd 1                   ; exclusive end of selected FAT
 disk_data: resd 1
 disk_spc: resd 1
 disk_cluster: resd 1
