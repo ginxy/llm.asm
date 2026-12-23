@@ -1,0 +1,41 @@
+> how were i to deploy said OS?
+
+  You can deploy it in one command depending on where you want it to run:
+
+  1. Right Here on Your Windows PC (AMD Radeon AI PRO R9700)
+
+  • Start GPU server (:8080) + Self-Evolving OS UI (:8088) together:
+    .\variants\portable\deploy.ps1 -WithOsUi
+
+  • If the :8080 server is already running, just start the OS UI:
+    .\variants\os-shell\launch-os.ps1
+
+  • Auto-start after Windows reboots:
+    .\variants\portable\install-windows-logon.ps1
+
+
+  Then open http://127.0.0.1:8088 in your browser (F1 GPU HUD, F2 Apps, F3 Live App Canvas).
+  ──────
+  2. Put the OS on a Raspberry Pi (Powered by Your AMD GPU Over LAN)
+
+  1. On your AMD GPU box (expose API on LAN with a key):
+    .\variants\portable\deploy.ps1 -Listen 0.0.0.0 -Port 8080 -ApiKey "your-secret"
+
+  2. On the Raspberry Pi (installs variants/os-shell/llm_asm_os.py as an auto-booting systemd service):
+    sudo ./variants/rpi-appliance/install-rpi-thin-os.sh --backend http://<gpu-box-ip>:8080
+    ./variants/rpi-appliance/kiosk-autostart.sh http://127.0.0.1:8088   # optional fullscreen kiosk
+  (See variants/rpi-appliance/README.md for terminal-only TUI or multi-GPU ggml-rpc clustering.)
+  ──────
+  3. Dedicated Headless Linux GPU Box (Zero Desktop)
+
+  • Bare Linux (systemd):
+    sudo ./variants/appliance/setup-linux-appliance.sh --variant amd-vulkan
+
+  • Or Docker Compose:
+    docker compose -f variants/appliance/docker-compose.yml --profile amd-vulkan up -d
+
+
+  See variants/BAREMETAL.md for the deployment paths. The AMD standalone
+  UEFI image boots an assembly console with a small CPU diagnostic model.
+  See R9700_USB_BOOT.md for the USB procedure. Native Radeon LLM inference
+  is still in development.
