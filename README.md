@@ -38,6 +38,8 @@ Also check out [**`alesha-pro/weird-silicon`**](https://github.com/alesha-pro/we
 
 ### AMD Ring-0 boot and GPU tests
 
+[Prepare a physical R9700 boot stick](R9700_USB_BOOT.md) &middot; [Design a compact AMD inference appliance](AMD_AI_APPLIANCE.md)
+
 **QEMU boots the AMD image directly from UEFI into the assembly shell.** After `ExitBootServices`, the guest uses its own CPU page tables, interrupt handlers and keyboard driver. There is no Linux or Windows kernel in the guest. QEMU itself runs on the host OS.
 
 | Test | Where the work runs | Verified result |

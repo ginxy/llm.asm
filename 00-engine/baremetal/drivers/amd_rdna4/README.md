@@ -239,6 +239,8 @@ The regular `make TARGET=amd-rdna4 verify` needs no AMD firmware.
 
 ### Physical test sequence
 
+The [R9700 USB boot guide](../../../../R9700_USB_BOOT.md) covers the ASUS WRX80 machine, Secure Boot, recovery access, FAT32 layout, copy verification and the two test passes.
+
 **The active command may hang the card or the machine, blank the display,
 or require a full power cycle.** Save work first and use a dedicated test
 system with COM1 capture if possible. Use a spare FAT32 USB stick. Copy the
