@@ -19,6 +19,11 @@ from USB stops its Windows programs, so a physical test needs a separate
 companion computer. This image has no GPU initialization, model weights,
 HIP bridge or native inference engine.
 
+For a **single-PC USB test** use the separate [onboard CPU model](../standalone/README.md).
+It offers narrow diagnostic text generation without a companion and saves
+logs to the stick. Run `standalone/recover.py` with `--out` to produce
+a plain-text file for `agent/run.py --review`.
+
 ## Try it in QEMU
 
 Run commands from `00-engine/baremetal`. Use Python 3.10+, NASM, QEMU

@@ -83,3 +83,26 @@ agent-verify:
 
 agent-live-test: agent-verify
 	$(PYTHON) agent/run.py --live-test
+
+# CPU inference and opt-in USB recording. The firmware-free build is the default.
+.PHONY: standalone standalone-verify standalone-r9700 standalone-r9700-verify
+STANDALONE := build/standalone
+STANDALONE_NASM := nasm -Wall -Werror -w-reloc-abs-dword -w-reloc-abs-qword $(TARGET_DEFINES) $(NASMFLAGS) -DRDNA_STANDALONE
+
+standalone:
+	$(PYTHON) standalone/train.py $(STANDALONE)
+	mkdir -p $(STANDALONE)/EFI/BOOT
+	$(STANDALONE_NASM) -f bin loader.asm -o $(STANDALONE)/EFI/BOOT/BOOTX64.EFI
+
+standalone-verify: standalone
+	$(PYTHON) standalone/test_boot.py $(STANDALONE)/EFI/BOOT/BOOTX64.EFI
+
+standalone-r9700:
+	@test -n "$(AMD_FW_DIR)" || { echo "Set AMD_FW_DIR to the pinned amdgpu firmware directory"; exit 1; }
+	$(PYTHON) standalone/train.py $(STANDALONE)
+	mkdir -p $(STANDALONE)/r9700/EFI/BOOT
+	$(PYTHON) drivers/amd_rdna4/firmware.py "$(AMD_FW_DIR)" build/rdna4.bin
+	$(STANDALONE_NASM) -DRDNA_COMPUTE -f bin loader.asm -o $(STANDALONE)/r9700/EFI/BOOT/BOOTX64.EFI
+
+standalone-r9700-verify: standalone-r9700
+	$(PYTHON) standalone/test_boot.py $(STANDALONE)/r9700/EFI/BOOT/BOOTX64.EFI

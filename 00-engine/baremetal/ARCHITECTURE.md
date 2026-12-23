@@ -4,6 +4,22 @@
 
 On GA10x the loader discovers PCI BARs, boots signed R610 GSP-RM through FWSEC and SEC2, initializes GMMU v2 and submits work through compute (0xC7C0) and DMA (0xC7B5) channels. The Qwen engine in `BOOTX64_QWEN35.EFI` uses those channels for its SM86 inference kernels. The RTX 3090 results cover Qwen3.5-35B-A3B and Qwen4-35B-A3B, including the latter’s additional PLE shard. [Configurations and hardware measurements](../../README.md)
 
+## AMD standalone execution path
+
+The [RDNA 4 standalone target](standalone/README.md) links its FP32 weights
+into the EFI. After firmware handoff, the CPU runs the self-test and a
+greedy next-word decoder before probing the Radeon. The R9700 build runs
+read-only preflight and leaves active GPU programming to the operator.
+The separate [serial companion](agent/README.md) runs inference outside
+the guest. Both targets disable the HTTP listener described below.
+
+With `M0LOG.ON` on the boot volume, the loader uses EFI file services
+to create a new log and reserve its space. After handoff the assembly
+storage driver shares the xHCI event ring with USB HID, locates the same
+file using FAT32 and compares each changed sector to its previous contents
+before writing. [Log recovery and limits](standalone/README.md#recording-limits)
+cover unsupported controllers and partial boots.
+
 ## HTTP boundary
 
 The polled TCP stack allocates 24 KiB of receive storage per connection. The HTTP handler validates the Host against the current IPv4 address and port, bounds the decimal body length by the remaining bytes in that slot, and checks bearer credentials before dispatching inference. `/health` exposes a liveness bit. The boot token comes from two successful 64-bit RDRAND samples and is printed on the local console. A failed entropy check leaves the protected routes closed.

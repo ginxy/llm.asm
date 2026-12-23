@@ -39,6 +39,9 @@ serial_init:
     ret
 ; Emit preserves all integer registers. The exception path uses UART alone.
 emit_serial_only:
+%ifdef RDNA_STANDALONE
+    call trace_char
+%endif
     cmp byte [serial_present],0
     je .done
     push rcx
@@ -1264,11 +1267,14 @@ guest_test:
     say fail_test
     ret
 shell:
+%ifdef RDNA_STANDALONE
+    call trace_flush
+%endif
     call gpu_restore_bar1_fb
     say prompt
 %ifdef GPU_TARGET_GFX1201
     lea rdi,[cmdline]
-%ifdef RDNA_AGENT
+%ifdef RDNA_NO_HTTP
     mov esi,255
 %else
     mov esi,63
@@ -1353,7 +1359,18 @@ shell:
     jmp shell
 %%next:
 %endmacro
-%ifdef RDNA_AGENT
+%ifdef RDNA_STANDALONE
+    cmp dword [cmdline],'ask '
+    jne .local
+    lea rsi,[cmdline+4]
+    call nn_answer
+    jmp shell
+.local:
+    command nn_model,nn_info
+    command nn_diag,nn_diagnose
+    command nn_infer,nn_test
+    command nn_log,trace_status
+%elifdef RDNA_AGENT
     cmp dword [cmdline],'ask '
     je agent_request
     cmp dword [cmdline],'docs'
@@ -1410,6 +1427,9 @@ reboot:
     cmp qword [efi_reset_system],0
     je .legacy
     say k_reset
+%ifdef RDNA_STANDALONE
+    call trace_finish
+%endif
     mov rax,[efi_reset_system]
     xor edi,edi                         ; EfiResetCold
     xor esi,esi                         ; EFI_SUCCESS
@@ -1446,6 +1466,9 @@ poweroff:
     test dx,dx
     jz .unsupported
     say k_s5
+%ifdef RDNA_STANDALONE
+    call trace_finish
+%endif
     mov cl,[slp_b]
     mov dx,[pm1b]
     test dx,dx

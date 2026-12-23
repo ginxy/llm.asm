@@ -106,7 +106,7 @@ The [R9700 Linux backend](00-engine/kernels/gfx1201/README.md) now includes the 
 1. Verify the native Linux build with `make -C 00-engine/kernels/gfx1201 verify-static verify-isa`.
 2. Run the KFD device tests and model comparisons on the R9700.
 3. **Qwen4 Native Kernels:** Port Gated DeltaNet, BF16 GEMV/GEMM, 256-expert MoE router + grouped experts, 4-stream Hyper-Connections, PLE gather, and MTP head to RDNA 4.
-4. **[Bare-metal UEFI](00-engine/baremetal/drivers/amd_rdna4/README.md)** Validate the Ring-0 console and discovery table on an R9700. Then implement PSP, SMU, MES, MEC, SDMA and GPUVM behind the GPU HAL on a dedicated test host.
+4. **[Bare-metal UEFI](00-engine/baremetal/drivers/amd_rdna4/README.md)** Validate the [offline USB sequence](R9700_USB_BOOT.md) on an R9700. The embedded CPU model, boot logs and repeat boots passed in QEMU. Recover the first physical log and check discovery and preflight before testing the experimental GPU driver separately. Native Radeon model inference is still pending.
 
 ---
 

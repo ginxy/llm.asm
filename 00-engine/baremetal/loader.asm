@@ -4,6 +4,18 @@
 %elifdef RDNA_COMPUTE
     %define RDNA_TEST_COMMANDS 1
 %endif
+%ifdef RDNA_STANDALONE
+    %ifndef GPU_TARGET_GFX1201
+        %error Standalone requires the AMD RDNA4 target
+    %endif
+    %ifdef RDNA_AGENT
+        %error Separate local and companion targets
+    %endif
+    %define TRACE_SECTORS 256
+    %define RDNA_NO_HTTP 1
+%elifdef RDNA_AGENT
+    %define RDNA_NO_HTTP 1
+%endif
 %define EFI_ERROR 0x8000000000000000
 %define UC_BITS 0x18
 %define WC_BITS 0x80
@@ -67,6 +79,9 @@ entry:
     mov [is_hypervisor],al
     pop rbx
     call serial_init
+%ifdef RDNA_STANDALONE
+    call trace_begin
+%endif
     ; On real hardware (or when COM1 is absent), mirror pre-EBS logs to UEFI ConOut.
     ; Under OVMF with COM1, ConOut already mirrors to serial, so skip to avoid duplicates.
     cmp byte [is_hypervisor],0
@@ -147,6 +162,9 @@ entry:
     call efi_call
     checked
 %endif
+%endif
+%ifdef RDNA_STANDALONE
+    call trace_snapshot
 %endif
     lea rdi,[gop_guid]
     xor esi,esi
@@ -298,6 +316,9 @@ entry:
     jns .xhci_dma_ok
     mov qword [xhci_dma_pa],0
 .xhci_dma_ok:
+%ifdef RDNA_STANDALONE
+    call trace_close
+%endif
     ; Allocate page tables before the final memory-map transaction.
     xor edi,edi
     mov esi,2
@@ -383,18 +404,42 @@ entry:
     call xhci_kbd_init
     cmp byte [xhci_active],0
     je .xhci_done
+%ifdef RDNA_STANDALONE
+    call disk_has_keyboard
+    je .xhci_done
+%endif
     say xhci_ready_msg
 .xhci_done:
+%ifdef RDNA_STANDALONE
+    call trace_attach
+    call trace_status
+    call trace_flush
+    call guest_test
+    call trace_flush
+    call nn_test
+    call trace_flush
+%endif
 %ifndef QWEN35_ENGINE
 %ifndef GPU_TARGET_GFX1201
     call net_stack_init
 %endif
 %endif
     call gpu_probe
+%ifdef RDNA_STANDALONE
+    call trace_flush
+%ifdef RDNA_COMPUTE
+    call rdna_preflight
+    call trace_flush
+%endif
+%endif
     cmp byte [net_up],0
     jne .enter_shell
     call net_stack_init
 .enter_shell:
+%ifdef RDNA_STANDALONE
+    call nn_diagnose
+    call trace_status
+%endif
 %ifdef GPU_TARGET_GFX1201
     call nl
     call show_help
@@ -639,6 +684,11 @@ check_model:
 %include "mouse.inc"
 %include "drivers/usb_xhci/xhci_kbd.inc"
 %define GUEST 1
+%ifdef RDNA_STANDALONE
+%include "standalone/model.inc"
+%include "standalone/trace.inc"
+%include "standalone/storage.inc"
+%endif
 %include "hal/gpu_ops.inc"
 %include "hal/net_ops.inc"
 %ifdef QWEN35_ENGINE

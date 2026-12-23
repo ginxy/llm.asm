@@ -12,8 +12,15 @@ HIP test and native compute command remain restricted to the R9700.
 The standard image ends at the `m0>` shell and leaves
 the GPU firmware and compute queues alone. A separate [experimental R9700
 image](#r9700-compute-experiment) adds a native first-dispatch test.
-**Physical cold boot and native GPU submission are unverified.** No AMD
-EFI image here loads model weights or generates tokens.
+**Physical cold boot and native GPU submission are unverified.**
+
+The [standalone CPU edition](../../standalone/README.md) embeds a small
+neural language model and generates diagnostic text in NASM after handoff.
+It can record boot and console output on the USB stick. Use
+`make TARGET=amd-rdna4 standalone-verify` or add the native R9700 experiment
+with `make TARGET=amd-rdna4 standalone-r9700-verify AMD_FW_DIR=/path/to/amdgpu`.
+The latter calls preflight automatically. Active `compute` stays manual.
+Native Radeon model inference is still pending.
 
 The separate [local assistant](../../agent/README.md) image adds interactive
 `ask` and read-only `diag` commands over COM1. The companion runs the model
@@ -22,7 +29,7 @@ and can review a captured boot log after shutdown. Build it with
 assistant runs in QEMU with or without Ethernet and leaves GPU initialization
 disabled.
 
-The [Windows HIP test](#test-the-r9700-from-qemu-on-windows) boots a third
+The [Windows HIP test](#test-the-r9700-from-qemu-on-windows) boots a separate
 image in QEMU. Its guest runs the Ring-0 shell without an OS kernel. The
 host OS and AMD driver execute the two GPU programs on the physical card.
 A `Host HIP PASS` verifies that route only. The [physical test](#physical-test-sequence)

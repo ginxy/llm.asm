@@ -103,6 +103,9 @@ XK_SCAN_PASSES equ 8                    ; 300 ms + 7 * 250 ms = ~2 s worst case
 %define XS_P_MIF        0x16C
 %define XS_P_MEP        0x170
 %define XS_P_MMPS       0x174
+%ifdef RDNA_STANDALONE
+%define D_IN            0x1b0           ; USB bulk IN pipe in controller state
+%endif
 %define XS_D_GOT        0x178           ; dword what the last XE_HID device gave: 1 keyboard | 2 mouse
 
 XE_HID   equ 0                          ; xk_enum results
@@ -526,6 +529,13 @@ xk_arm_int:
 
 ; xk_got_tag: print what the device just enumerated gave (XS_D_GOT): K, M or KM
 xk_got_tag:
+%ifdef RDNA_STANDALONE
+    test byte [r14+XS_D_GOT],4
+    jz .kbd
+    mov al,'S'
+    jmp xk_chr
+.kbd:
+%endif
     test byte [r14+XS_D_GOT],1
     jz .m
     mov al,'K'
@@ -908,7 +918,11 @@ xhci_kbd_init:
     je .scan_end
     cmp dword [r14+XS_PIPE_K+XP_SLOT],0
     je .port_next
+%ifndef RDNA_STANDALONE
     jmp .scan_end                       ; keyboard and mouse: nothing left to look for
+%else
+    jmp .port_next                      ; also look for the boot disk
+%endif
 .port_rfail:
     cmp dword [r14+XS_SCAN],XK_SCAN_PASSES-1
     jb .port_next
@@ -934,8 +948,15 @@ xhci_kbd_init:
     ; No keyboard on this controller. If a mouse was found, remember the first
     ; mouse-only controller and keep scanning remaining controllers for a keyboard;
     ; only fall back to mouse-only when no controller has a keyboard.
+%ifdef RDNA_STANDALONE
+    cmp dword [r14+D_IN+XP_SLOT],0     ; storage-only fallback can still record diagnostics
+    jne .storage_fallback
+%endif
     cmp dword [r14+XS_PIPE_M+XP_SLOT],0
     je .ctrl_halt
+%ifdef RDNA_STANDALONE
+.storage_fallback:
+%endif
     cmp dword [rsp],-2                  ; already on fallback pass
     je .scan_end
     cmp dword [rsp],0
@@ -1305,6 +1326,15 @@ xk_enum:
     jnz .hid
     cmp ebp,9
     je .hub
+%ifdef RDNA_STANDALONE
+    call disk_config
+    test eax,eax
+    jnz .no_disk
+    mov dword [r14+XS_D_GOT],4
+    mov eax,XE_HID                     ; retain this device's slot and EP0
+    jmp .ret
+.no_disk:
+%endif
     call xk_disable_slot
     mov eax,XE_OTHER
     jmp .ret
@@ -1849,6 +1879,19 @@ xhci_kbd_poll:
     and eax,0x3f
     cmp eax,32                          ; TRB_XFER_EVT
     jne .drain
+%ifdef RDNA_STANDALONE
+    ; Storage and HID share one event ring. Never swallow a keyboard event
+    ; while waiting for a bulk transfer or consume a key inside a checkpoint.
+    cmp qword [disk_wait],0
+    je .hid
+    mov rdx,[r14+XS_EV_LO]
+    cmp rdx,[disk_wait]
+    jne .hid
+    mov edx,[r14+XS_EV_STS]
+    mov [disk_status],edx
+    jmp .ret0
+.hid:
+%endif
     ; Whose report: Slot ID (31:24) and Endpoint ID (20:16) name the pipe
     mov eax,ecx
     shr eax,24
@@ -1954,6 +1997,10 @@ xhci_kbd_poll:
     jmp .drain
 
 .pop_key:
+%ifdef RDNA_STANDALONE
+    cmp qword [disk_wait],0
+    jne .ret0
+%endif
     mov edx,[xhci_kbuf_tail]
     cmp edx,[xhci_kbuf_head]
     je .ret0

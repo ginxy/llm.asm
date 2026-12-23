@@ -75,7 +75,14 @@ exception:
     field k_error,[rsp+56]
     call nl
     cmp qword [rsp+48],3
+%ifdef RDNA_STANDALONE
+    je .resume
+    call trace_flush                    ; best effort, skipped during a USB checkpoint
+    jmp halt
+.resume:
+%else
     jne halt
+%endif
     mov [draw_enabled],bl
     pop rbx
     pop rsi

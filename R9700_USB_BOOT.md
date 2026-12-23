@@ -4,7 +4,12 @@
 
 Use this guide for the **physical ASUS Pro WS WRX80E-SAGE SE WIFI** with a Threadripper PRO 3955WX and a 32 GiB Radeon AI PRO R9700. The board also has an ASPEED display controller. The test runs directly from UEFI in x86-64 Ring 0, without starting Windows or Linux.
 
-**On the first boot**, reach `m0>`, run `selftest`, `gpu` and `preflight`, photograph the output, then shut down. Save the active `compute` test for a separate cold start. No model runs on this stick. The QEMU-only `infer` command requires the Windows helper and is absent here.
+**On the first boot**, let the automatic sequence finish, type `log`, try
+`ask boot` and use `shutdown`. The [standalone R9700 edition](00-engine/baremetal/standalone/README.md)
+runs a small diagnostic model on the CPU, checks GPU discovery and preflight,
+and records USB checkpoints. No second computer or model server is needed.
+Active GPU initialization stays manual. The older compute-only image has no
+onboard model or USB logging.
 
 ## 1. Check Windows recovery access first
 
@@ -20,7 +25,17 @@ See Microsoft's [drive status commands](https://learn.microsoft.com/en-us/window
 
 Use an empty, spare USB flash drive with a **FAT32** volume. A small 8 or 16 GB stick is convenient. Check its drive letter, capacity and file system under **This PC > Properties**. Unplug other removable storage to avoid confusion. If it is already FAT32, skip formatting. If necessary, format only the verified empty USB volume as FAT32 in File Explorer. Formatting erases the selected volume. If Windows offers only NTFS or exFAT, use a smaller stick. Leave the computer's internal drives and EFI system partition alone.
 
-From the repository root, open **`00-engine\baremetal\build\R9700-USB.zip`** on the development machine. Extract it to a temporary folder. Copy the contents of that folder to the **root** of the empty USB volume. If the destination already has an `EFI` directory, use a different empty stick. The ZIP is a local build artifact. A fresh clone needs the [native compute build](00-engine/baremetal/drivers/amd_rdna4/README.md#build-locally) and the pinned firmware files.
+For a prepared stick, verify the layout below and skip copying if it
+already matches. To prepare a new empty stick, extract the local
+`00-engine/baremetal/build/R9700-Standalone-USB.zip` to its root.
+On a fresh clone use the [standalone R9700 build](00-engine/baremetal/standalone/README.md#build-and-verify)
+with the [pinned firmware](00-engine/baremetal/drivers/amd_rdna4/README.md#build-locally).
+Copy the EFI directory from `build/standalone/r9700/` and `M0LOG.ON`
+from `build/standalone/`. Keep the license notices. For native logging
+use a single BOT stick with 512-byte logical sectors on the first MBR
+FAT32 partition or a FAT32 disk without a partition table. Attach the
+keyboard and drive to the same xHCI controller, preferably adjacent rear
+ports. Disconnect unrelated USB storage.
 
 Compare the root of the stick with this layout. Replace `X:` with the actual USB volume.
 
@@ -29,19 +44,23 @@ X:\
   EFI\
     BOOT\
       BOOTX64.EFI
+  M0LOG.ON
   LICENSE
   LICENSE.amdgpu
   tinygrad-LICENSE
+  R9700-checklist.pdf
 ```
 
-Only `\EFI\BOOT\BOOTX64.EFI` is needed by the firmware. Keep the notices with this copy. The native EFI embeds the GPU firmware components and two tiny test programs. If using the local build folder directly, copy `00-engine\baremetal\build\r9700\EFI` to the USB root. Do not use `r9700-hip` or `amd-rdna4` for this test. No ISO, disk image, ZIP, model weights, QEMU, DLLs, Windows bootloader or installer belong in the boot path. Avoid an extra `r9700` or `EFI` directory above `BOOT`.
-
-**Verify the copy.** In PowerShell at the repository root, change `X` to the actual USB letter. These commands only read files.
+The EFI includes CPU weights, AMD firmware and two test programs.
+The marker's first eight ASCII bytes are `M0TRACE1`. Without it, there is
+no persistent transcript. No ISO, ZIP, Windows executable or separate
+weights are needed on the stick. To compare with the exact local build,
+run these commands from the repository root.
 
 ```powershell
 $usb = 'X'
 Get-Volume -DriveLetter $usb | Format-Table DriveLetter, DriveType, FileSystem, Size
-$source = '.\00-engine\baremetal\build\r9700\EFI\BOOT\BOOTX64.EFI'
+$source = '.\00-engine\baremetal\build\standalone\r9700\EFI\BOOT\BOOTX64.EFI'
 $target = "$($usb):\EFI\BOOT\BOOTX64.EFI"
 $original = Get-FileHash -Algorithm SHA256 -LiteralPath $source -ErrorAction Stop
 $copy = Get-FileHash -Algorithm SHA256 -LiteralPath $target -ErrorAction Stop
@@ -49,7 +68,8 @@ if ($copy.Hash -ne $original.Hash) { throw 'EFI copy mismatch. Stop here.' }
 $copy.Hash
 ```
 
-The tested local file is 2,442,752 bytes. Its SHA-256 is `6D4FB61E9FCB1F43B64E861378E27BEA35B41197C47CCA0AFCB4447E16C52328`. A later rebuild can change the hash. Always compare with the exact trusted build you copied. This check verifies the copy, not the identity of a third-party download.
+Compare against the local build you trust. Rebuilding the model or changing
+the assembly can change the checksum. A matching hash verifies the copy.
 
 ## 3. Select the USB boot on this ASUS board
 
@@ -61,33 +81,65 @@ The tested local file is 2,442,752 bytes. Its SHA-256 is `6D4FB61E9FCB1F43B64E86
 
 See the [ASUS board BIOS manual](https://dlcdnets.asus.com/pub/ASUS/mb/SocketTRX4/Pro_WS_WRX80E-SAGE_SE_WIFI/E18120_PRO_WS_WRX80E-SAGE_SE_WIFI_BIOS_Manual_EM_WEB.pdf) on pages 5, 25, 57 and 60, and [ASUS Secure Boot settings](https://rog.asus.com/support/faq/1044664/).
 
-## 4. First pass with no compute initialization
+## 4. One-pass offline test
 
-Expect an AMD RDNA 4 banner, `ExitBootServices OK`, a USB keyboard status line and `m0>`. Enter these commands **one at a time**. Photograph the screen after each one.
+Wait for the `m0>` prompt. Check the final `Log /` line. **USB checkpoints
+active** means the driver saved data after the firmware handoff. If you see
+**firmware snapshot only**, **RAM only** or a checkpoint error, photograph
+the screen. An early snapshot may still exist. Keep the stick connected.
 
-| Command | What to look for |
+| Automatic check | Expected observation |
 | --- | --- |
-| `selftest` | An intentional breakpoint, exception vector 3, followed by `Ring-0 selftest PASS`. This checks the CPU environment. |
-| `gpu` | R9700, BAR0/BAR2/BAR5, `AMD IP discovery OK / GC 12.0.1` and `VRAM MiB=32768`. The probe may test and restore one display pixel. |
-| `preflight` | `R9700 preflight PASS. No GPU writes issued.` The preflight command checks the layout and idle state without programming the GPU. |
-| `shutdown` | Wait for power-off. Photograph any error before intervening. |
+| Ring 0 | `ExitBootServices OK`, keyboard status, intentional exception vector 3 and `Ring-0 selftest PASS` |
+| CPU model | A generated sentence and `CPU inference PASS` |
+| GPU discovery | R9700, BARs, `AMD IP discovery OK / GC 12.0.1` and `VRAM MiB=32768` on a compatible board |
+| GPU readiness | `R9700 preflight PASS. No GPU writes issued.` or a refusal with stage and detail |
+| Network | An offline result is expected on unsupported X550 or Wi-Fi hardware |
 
-A framebuffer outside AMD VRAM may indicate that the ASPEED controller owns the display. Check GPU discovery separately. If `preflight` is unknown, verify the boot file. If the screen mentions **Windows host HIP**, you selected the wrong build. If the device is absent, the BAR is too small, the GPU is busy, any check fails, or the system hangs, **stop**. Save the exact output, including `stage` and `detail`, plus the last visible line. Avoid repeated retries or forcing past a check.
+A separate ASPEED framebuffer does not by itself mean Radeon discovery
+failed. The probe may test and restore one console pixel. If preflight fails,
+leave compute alone. Run the following commands individually. The log
+includes typed text, so keep secrets out of the console.
+
+```text
+log
+ask boot
+infer
+shutdown
+```
+
+Wait for power-off. Return to Windows following section 6. Keep the
+stick available for log recovery. Each boot creates its own file.
 
 ## 5. Optional active test on a second cold start
 
 **This command is experimental and has not been validated on a physical R9700.** It may blank the screen, hang the machine or require a power cycle. It assumes exclusive use of a fixed 2 MiB VRAM region that could overlap firmware-private data. Preflight cannot eliminate that risk. Use a dedicated test window and only proceed if you can tolerate a hard power-off.
 
-Start from power off, select the stick with **F8**, repeat `selftest`, `gpu` and `preflight`, and only after all three succeed enter `compute` **once**. A successful test should print the following line.
+Start from power off, select the stick with **F8**, verify the automatic self-test, GPU probe and preflight results, and only after all three succeed enter `compute` **once**. A successful test should print the following line.
 
 ```text
 R9700 compute PASS / 1024 integers + 1024 RMSNorm floats
 ```
 
-That would demonstrate direct dispatch and result checking after UEFI handoff on this board. It would not demonstrate standalone model inference. Record the result, `stage`, `detail` and any last `Gxxxxxxxx` serial marker. See the [stage table](00-engine/baremetal/drivers/amd_rdna4/README.md#physical-test-sequence). Use `shutdown` and a full power cycle after any active attempt. If the machine is unresponsive, a forced power-off may be necessary. Do not use a warm reboot as evidence of cold initialization.
+That would demonstrate direct dispatch and result checking after UEFI handoff on this board. Model generation on this image remains on the CPU. Record the result, `stage`, `detail` and any last `Gxxxxxxxx` serial marker. See the [stage table](00-engine/baremetal/drivers/amd_rdna4/README.md#physical-test-sequence). Use `shutdown` and a full power cycle after any active attempt. If the machine is unresponsive, a forced power-off may be necessary. Do not use a warm reboot as evidence of cold initialization.
 
 ## 6. Restore Windows
 
 With power off, remove the stick. Enter Setup first, restore the original firmware settings including Secure Boot, save and start Windows Boot Manager. Check Secure Boot State in `msinfo32` and the drive status again. If Windows requests recovery, use the matching saved key privately. The test requires no permanent boot entry or installation to the internal disk.
 
-The local ZIP contents were checked on a temporary FAT32 volume in QEMU. That test verified the boot path, USB shell, missing-GPU handling, reset and shutdown. It could not test the ASUS firmware, physical USB stick or Radeon.
+## 7. Recover the log
+
+Reconnect the stick after Windows starts. With the actual drive letter,
+run this from the repository root or ask the coding assistant to inspect
+the latest boot log on the stick.
+
+```powershell
+python 00-engine/baremetal/standalone/recover.py X:/
+```
+
+Each new `M0xxxxxx.LOG` holds up to 120 KiB of console text in a 128 KiB file.
+[Recovery instructions](00-engine/baremetal/standalone/README.md#recover-a-session)
+explain how to extract a transcript. A lockup may leave only the preceding
+checkpoint. Keep a photo if the machine stops early. QEMU validated the
+software path, including two consecutive USB boots. Actual ASUS firmware,
+physical storage and native Radeon operation still need testing.

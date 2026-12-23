@@ -60,7 +60,13 @@ resources: resq 1
 pci_location: resq 4
 gop_owner: resq 1
 high_assigned: resq 1
-%ifdef RDNA_AGENT
+%ifdef RDNA_STANDALONE
+cmdline: resb 256
+reserve_align 16
+nn_prompt: resd 96
+nn_hidden: resd 96
+%include "standalone/state.inc"
+%elifdef RDNA_AGENT
 cmdline: resb 256
 agent_id: resb 8
 agent_budget: resb 1

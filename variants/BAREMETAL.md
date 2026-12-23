@@ -1,5 +1,7 @@
 # Creating a Bare-Metal or Linux-Static `llm.asm` Machine
 
+For an **AMD USB diagnostic boot**, see the [standalone CPU model](../00-engine/baremetal/standalone/README.md) and [R9700 test procedure](../R9700_USB_BOOT.md). The assembly console can run a small neural model and save diagnostic output without a host server. Use a hosted path below for a large chat model on Radeon.
+
 `llm.asm` has **three distinct low-overhead machine architectures**. Pick the one that matches your GPU hardware and target model:
 
 | Path | What Runs Under the Hood | Supported GPUs | Supported Models | Best For |

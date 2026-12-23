@@ -43,6 +43,9 @@ rdna_preflight:
 rdna_compute:
     mov byte [compute_dry],0
     say compute_start
+%ifdef RDNA_STANDALONE
+    call trace_flush
+%endif
 rdna_report:
     push rbp
     call rdna_run
@@ -154,6 +157,9 @@ trace_compute:
     call emit_serial_only
     mov al,10
     call emit_serial_only
+%ifdef RDNA_STANDALONE
+    call trace_stage
+%endif
     pop rdx
     pop rcx
     pop rax

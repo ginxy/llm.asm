@@ -2,6 +2,12 @@
 
 **Start on the existing WRX80 workstation.** Its Threadripper PRO 3955WX, 96 GiB of RAM, 32 GiB R9700 and second display controller are enough to test the main uncertainty. Can the assembly runtime start the physical GPU, submit work and read back the correct results after UEFI hands over control? The [USB test guide](R9700_USB_BOOT.md) covers that experiment.
 
+The [standalone diagnostic image](00-engine/baremetal/standalone/README.md)
+now demonstrates on-device CPU inference and records boot output to FAT32
+USB in QEMU. Its small model runs without Ethernet or a second computer.
+That provides a diagnostic path while Radeon dispatch and large-model
+execution are still under development.
+
 ## What the software contributes
 
 The motherboard firmware powers up the platform, trains DRAM, enumerates PCI devices and sets up a display. The GPU also has its own firmware. Our x86-64 UEFI application inherits that initial state, exits boot services and takes responsibility for CPU memory mappings, exceptions, input and GPU control. It can form the **boot and execution layer** of a dedicated appliance. Keep `BOOTX64.EFI` on removable media or an EFI system partition. Never flash it into the motherboard or GPU.
@@ -63,4 +69,4 @@ Eight billion parameters at exactly four bits each occupy about 3.73 GiB before 
 
 The local Qwen4-35B-A3B UD-Q4_K_M shards total roughly 32.8 GiB on disk. The tested hosted configuration kept some tensors on the CPU. A smaller model that fits entirely in VRAM lets us isolate native GPU execution before developing CPU offload.
 
-**Acceptance test for standalone inference.** Start from power off with no host helper, model server or network. Load known weights, process a fixed prompt and reproduce a reference token sequence on the physical Radeon. Today's QEMU `infer` command queries a host server. The native USB `compute` command attempts two GPU programs. Neither establishes that final milestone.
+**Acceptance test for native Radeon inference.** Start from power off with no host helper, model server or network. Load known weights, process a fixed prompt and reproduce a reference token sequence on the physical Radeon. The standalone `infer` command verifies a small CPU model. The separate HIP image uses the same command name to query a host server. The native USB `compute` command attempts two GPU programs. The physical GPU still needs to pass the full inference test.

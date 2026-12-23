@@ -11,7 +11,7 @@ k_net_st_mac:    db `] MAC=`,0
 k_net_st_link:   db ` link=`,0
 k_net_up:        db `UP`,0
 k_net_down:      db `DOWN`,0
-%ifdef RDNA_AGENT
+%ifdef RDNA_NO_HTTP
 k_net_st_ip:     db 'NET: IPv4=',0
 k_net_st_port:   db '  GW=',0
 %else

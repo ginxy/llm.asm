@@ -720,7 +720,7 @@ net_poll:
     push r14
     push r15
     call net_poll_rx_only
-%ifndef RDNA_AGENT
+%ifndef RDNA_NO_HTTP
     call net_tcp_tick
     cmp byte [net_in_infer],0
     jne .done
@@ -787,7 +787,7 @@ net_print_status:
     call puts
     call nl
 
-%ifndef RDNA_AGENT
+%ifndef RDNA_NO_HTTP
     cmp byte [http_token],0
     je .no_token
     say k_net_token
@@ -804,7 +804,7 @@ net_print_status:
     say k_net_st_tx
     mov rax,[net_tx_pkts]
     call print_dec
-%ifndef RDNA_AGENT
+%ifndef RDNA_NO_HTTP
     say k_net_st_http
     mov rax,[http_req_count]
     call print_dec
@@ -843,7 +843,7 @@ net_stack_init:
     ret
 
 .nic_ok:
-%ifndef RDNA_AGENT
+%ifndef RDNA_NO_HTTP
     call http_init_token
 %endif
 

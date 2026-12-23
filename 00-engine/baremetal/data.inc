@@ -95,7 +95,10 @@ help_msg: db 'help memmap pci acpi pat selftest gpu net reboot shutdown'
 %ifdef RDNA_HOST_HIP
     db ' infer'
 %endif
-%ifdef RDNA_AGENT
+%ifdef RDNA_STANDALONE
+    db 13,10,'Local CPU / model infer ask <topic> diag log',13,10
+    db 'Console recorded when enabled. Do not enter secrets.'
+%elifdef RDNA_AGENT
     db 13,10,'Local assistant via COM1 / no GPU initialization',13,10
     db 'ask <question>   diag [issue]   status   model   forget',13,10
     db 'docs gpu | docs nic   (requires online companion option)'
