@@ -82,6 +82,9 @@ rdna_mp0_base: resq 1
 rdna_mp1_base: resq 1
 rdna_sdma_base: resq 1
 rdna_table: resb RDNA_TABLE_BYTES
+%ifdef RDNA_HOST_HIP
+hip_timeout: resb 1
+%endif
 %ifdef RDNA_COMPUTE
 compute_ip: resq 256
 compute_stride: resd 1

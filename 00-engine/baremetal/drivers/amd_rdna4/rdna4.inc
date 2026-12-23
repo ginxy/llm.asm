@@ -26,6 +26,16 @@ rdna_console_init:
     say rdna_ready
     ret
 
+%include "drivers/amd_rdna4/discovery.inc"
+%ifdef RDNA_HOST_HIP
+%ifdef RDNA_COMPUTE
+    %error Host HIP and native compute are separate images
+%endif
+gpu_probe:
+    say hip_info
+    ret
+%include "drivers/amd_rdna4/host_hip.inc"
+%else
 gpu_probe:
     say rdna_banner
     mov r12,[gpu_pci_record]
@@ -100,7 +110,7 @@ gpu_probe:
     say rdna_absent
     ret
 
-%include "drivers/amd_rdna4/discovery.inc"
 %ifdef RDNA_COMPUTE
 %include "drivers/amd_rdna4/compute.inc"
+%endif
 %endif

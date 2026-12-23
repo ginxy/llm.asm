@@ -1359,9 +1359,12 @@ shell:
     command c_pat,report_pat
     command c_selftest,guest_test
     command c_gpu,gpu_probe
-%ifdef RDNA_COMPUTE
+%ifdef RDNA_TEST_COMMANDS
     command c_preflight,rdna_preflight
     command c_compute,rdna_compute
+%endif
+%ifdef RDNA_HOST_HIP
+    command c_infer,rdna_infer
 %endif
     command c_net,net_print_status
     command c_shutdown,poweroff

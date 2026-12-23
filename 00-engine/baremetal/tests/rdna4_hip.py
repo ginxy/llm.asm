@@ -120,12 +120,16 @@ def launch(image, blocks, *args):
 
 
 if __name__ == "__main__":
+    if sys.argv[1:] not in ([], ["--probe"]):
+        raise SystemExit("Usage: rdna4_hip.py [--probe]")
     check(hip.hipSetDevice(0))
     name = c.create_string_buffer(256)
     check(hip.hipDeviceGetName(name, 256, 0))
     print(name.value.decode(), flush=True)
     if b"R9700" not in name.value:
         raise SystemExit("Expected an R9700")
+    if sys.argv[1:]:
+        raise SystemExit(0)
     code = code_object(kernel("hello"), [(0, "global_buffer"), (8, "by_value")], 3)
     dst = handle()
     check(hip.hipMalloc(c.byref(dst), 4096))

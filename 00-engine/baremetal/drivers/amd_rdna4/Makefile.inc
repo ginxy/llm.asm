@@ -35,7 +35,8 @@ verify: media
 	$(PYTHON) tests/rdna4_boot.py --iso "$(ISO_OUT)" --capture
 
 clean:
-	rm -rf build/amd-rdna4 build/r9700
+	rm -rf build/amd-rdna4 build/r9700 build/r9700-hip
+	rm -f build/llm-asm-r9700-hip.iso build/rdna4-hip-qemu.log build/rdna4-hip-host.log
 	rm -f build/rdna4.bin $(COMPUTE_ISO) $(COMPUTE_USB)
 	rm -f build/rdna4-boot.png build/rdna4-test.png build/rdna4-test.log
 	rm -f build/amd-rdna4.flags build/rdna4-qemu.log build/llm-asm-amd-rdna4.iso build/llm-asm-amd-rdna4-usb.img
@@ -59,3 +60,14 @@ compute-verify: compute
 	$(PYTHON) tests/rdna4_compute.py
 	$(PYTHON) tests/rdna4_boot.py --disk "$(COMPUTE_USB)" --compute
 	$(PYTHON) tests/rdna4_boot.py --iso "$(COMPUTE_ISO)" --compute --capture
+
+# QEMU-only shell. The Windows helper runs two local, fixed HIP tests.
+.PHONY: hip-iso hip-verify
+HIP_EFI := build/r9700-hip/EFI/BOOT/BOOTX64.EFI
+hip-iso:
+	mkdir -p $(dir $(HIP_EFI))
+	nasm -Wall -Werror -w-reloc-abs-dword -w-reloc-abs-qword $(TARGET_DEFINES) $(NASMFLAGS) -DRDNA_HOST_HIP -f bin loader.asm -o $(HIP_EFI)
+	$(PYTHON) $(RDNA_MEDIA) $(HIP_EFI) build/llm-asm-r9700-hip.iso --iso
+
+hip-verify: hip-iso
+	$(PYTHON) tests/rdna4_boot.py --host-hip

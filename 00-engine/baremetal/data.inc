@@ -89,8 +89,11 @@ k_xk_noctl: db `USB: no xHCI controller found\r\n`,0
 prompt: db `m0> `,0
 %ifdef GPU_TARGET_GFX1201
 help_msg: db 'help memmap pci acpi pat selftest gpu net reboot shutdown'
-%ifdef RDNA_COMPUTE
+%ifdef RDNA_TEST_COMMANDS
     db ' preflight compute'
+%endif
+%ifdef RDNA_HOST_HIP
+    db ' infer'
 %endif
     db 13,10,0
 %else

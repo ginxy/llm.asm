@@ -9,8 +9,14 @@ The PCI table covers Radeon AI PRO R9700 (`1002:7551`) and RX 9070 series
 (`1002:7550`). The standard image ends at the `m0>` shell and leaves
 the GPU firmware and compute queues alone. A separate [experimental R9700
 image](#r9700-compute-experiment) adds a native first-dispatch test.
-**Physical cold boot and native GPU submission are unverified.** Neither
-image performs model inference.
+**Physical cold boot and native GPU submission are unverified.** No AMD
+EFI image here loads model weights or generates tokens.
+
+The [Windows HIP test](#test-the-r9700-from-qemu-on-windows) boots a third
+image in QEMU. Its guest runs the Ring-0 shell without an OS kernel. The
+host OS and AMD driver execute the two GPU programs on the physical card.
+A `Host HIP PASS` verifies that route only. The [physical test](#physical-test-sequence)
+would instead submit the GPU programs directly from the EFI runtime.
 
 ## Build from 00-engine/baremetal
 
@@ -63,6 +69,70 @@ The QEMU tests use standard VGA. One test matches that adapter in a private
 copy to exercise GOP enumeration and rejection of incompatible BARs. The
 Unicorn tests run the driver's assembly on synthetic, read-only PCI, MMIO and
 32 GiB VRAM aperture fixtures. Neither test drives a physical Radeon.
+
+## Test the R9700 from QEMU on Windows
+
+No USB stick is needed for this test. The QEMU-only image has a virtual
+VGA display. Its shell asks a local helper to run two fixed tests on the
+Windows R9700 through HIP. The helper accepts three fixed requests on
+the private serial pipe. It checks the GPU, runs local NASM kernels or
+asks an existing local server for one model completion.
+The VM does not own the card or test PCI initialization.
+
+From `00-engine/baremetal`, with QEMU, NASM and Python on PATH, the
+packaging libraries above, AMD HIP 7 and COMGR 3, run the following.
+Set `OVMF_CODE` to the x64 OVMF code file when running Python directly.
+
+```sh
+make TARGET=amd-rdna4 hip-iso
+python tests/rdna4_boot.py --host-hip --interactive
+```
+
+On Windows, double-click `start-r9700-compute.cmd` after building the
+ISO. It uses QEMU's bundled OVMF if `OVMF_CODE` is unset. Launching the
+ISO directly omits the host helper. No AMD firmware download is required
+for this test. The launcher selects SDL software display on Windows.
+
+1. At `m0>`, enter `gpu`. Expect `QEMU virtual VGA / no Radeon passthrough`.
+2. Enter `preflight`. Look for `Host HIP ready / AMD Radeon AI PRO R9700`.
+3. Enter `compute`. Look for `Host HIP PASS / 1024 integers + 1024 RMSNorm floats`.
+4. Optionally enter `infer` with a [local server](#test-hosted-model-inference) running.
+5. Enter `selftest` and then `shutdown`. Read the guest log in
+   `build/rdna4-hip-qemu.log` and the GPU results in `build/rdna4-hip-host.log`.
+
+Use `make TARGET=amd-rdna4 hip-verify` to automate the checks except `infer`.
+If HIP fails, check the host log for missing DLLs, NASM or an unexpected
+HIP device 0. A guest link timeout requires restarting the launcher.
+
+### Test hosted model inference
+
+The `infer` command sends a fixed arithmetic prompt to a local llama.cpp
+server. The QEMU guest has no network device. The Windows helper reads the
+single model ID from `127.0.0.1:18080/v1/models` and requests a completion
+from `/v1/chat/completions`. It checks the returned model ID and token count,
+logs both on the host and returns the two-digit answer over COM1. The
+guest compares that number with the sum. It accepts no arbitrary prompts
+or server addresses. A server error leaves the shell available. If the
+host log reports a timeout, wait for a free inference slot and retry.
+
+The tested server ran Qwen4-35B-A3B UD-Q4_K_M on Vulkan0 (Radeon AI PRO
+R9700) with `per_layer_token_embd` on the CPU. An existing llama.cpp server
+with a single model on that port can be reused. If needed, start a compatible build
+of llama-server in another terminal, with a model that fits available memory.
+For example, on the tested R9700 use the first GGUF shard in place of
+`MODEL.gguf` and keep both shards together.
+
+```powershell
+llama-server.exe -m "MODEL.gguf" --alias qwen4 --host 127.0.0.1 --port 18080 -dev Vulkan0 -ngl 999 -ot per_layer_token_embd=CPU -c 4096 --reasoning-budget 0
+```
+
+Run `infer` in the shell or run
+`python tests/rdna4_boot.py --host-hip --model-test` from the host for
+the automated sequence, including the two R9700 HIP checks.
+The expected reply is `Host model returned 42 / PASS`. Qwen4 generated
+four tokens on the tested system. Nemotron Labs Cascade 3 30B A3B
+(`cascade-fast`) returned the same result with three tokens. This checks one hosted completion. It does not exercise native
+GPU initialization, standalone model loading or an interactive chat.
 
 ## See the boot screen in a virtual machine
 
@@ -168,8 +238,12 @@ The regular `make TARGET=amd-rdna4 verify` needs no AMD firmware.
 
 **The active command may hang the card or the machine, blank the display,
 or require a full power cycle.** Save work first and use a dedicated test
-system with COM1 capture if possible. Boot the compute EFI from removable
-media, starting from power off. Leave the host OS drives untouched.
+system with COM1 capture if possible. Use a spare FAT32 USB stick. Copy the
+**EFI folder** from `build/r9700/` to its root so the stick contains
+`EFI/BOOT/BOOTX64.EFI`. The `r9700-hip` folder is for QEMU only.
+Avoid overwriting an existing EFI folder. No installer or disk imaging
+tool is needed for this file copy. Power off, then select the USB stick's
+UEFI entry from the one-time boot menu. Leave the host OS drives untouched.
 
 1. Run `selftest`, `gpu`, then `preflight`. The last command performs the
    compute checks without writing GPU registers or allocating GPU memory.

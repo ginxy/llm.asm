@@ -15,6 +15,8 @@ media.add_argument("--disk", type=Path)
 media.add_argument("--iso", type=Path)
 media.add_argument("--vga-fixture", action="store_true")
 parser.add_argument("--compute", action="store_true", help="Check the no-GPU compute guard")
+parser.add_argument("--host-hip", action="store_true", help="Run fixed R9700 tests through Windows HIP")
+parser.add_argument("--model-test", action="store_true", help="Include a local model inference request")
 mode = parser.add_mutually_exclusive_group()
 mode.add_argument("--capture", action="store_true",
                   help="Test via emulated USB only and capture boot and self-test screenshots")
@@ -23,6 +25,12 @@ mode.add_argument("--interactive", action="store_true",
 options = parser.parse_args()
 if (options.interactive or options.capture) and options.vga_fixture:
     parser.error("the VGA fixture is for automated testing only")
+if options.model_test and (not options.host_hip or options.interactive):
+    parser.error("--model-test requires the automated --host-hip mode")
+if options.host_hip:
+    if options.capture or options.compute or options.iso or options.disk or options.vga_fixture:
+        parser.error("--host-hip uses its own QEMU-only ISO and serial connection")
+    options.iso = Path("build/llm-asm-r9700-hip.iso")
 esp = Path("build/amd-rdna4")
 drive = f"file=fat:rw:{esp}"
 expected = b"No supported AMD Navi 48 display controller"
@@ -61,6 +69,12 @@ with tempfile.TemporaryDirectory() as tmp:
             "-device", "qemu-xhci", "-device", "usb-kbd",
             "-monitor", "none",
             "-drive", f"format=raw,{drive}"]
+    if options.interactive and os.name == "nt":
+        args += ["-display", "sdl,gl=off"]
+    if options.host_hip:
+        from rdna4_host import run_vm
+        run_vm(args + ["-name", "R9700 - Windows host tests"], options.interactive, options.model_test)
+        raise SystemExit
     if options.interactive:
         log = Path("build/rdna4-qemu.log")
         subprocess.run(args + ["-serial", f"file:{log}"], check=True)

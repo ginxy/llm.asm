@@ -8,6 +8,8 @@
 Boots straight onto an RTX 3090 from UEFI with **zero Linux, zero CUDA, zero NVIDIA driver, and zero `libc`** — running **`Qwen4-35B-A3B`** (`64K` context in `22 GB` VRAM) while writing, compiling, and hot-reloading live Ring-0 C apps in a split-pane framebuffer as you interact with them.  
 **Extended by Fabrizio Esposito ([@ginxy](https://github.com/ginxy))** with an **AMD GPU port** (RDNA 4 `gfx1201` Radeon AI PRO R9700, Vulkan & ROCm 10, plus NVIDIA CUDA), **Raspberry Pi & small-device deployments** (Thin-OS Kiosk & `ggml-rpc` cluster), a **Portable Split-Pane OS Shell**, and an **updated December 2026 multi-model catalog** (up to `176.9B`–`320.8B` hybrid & `ggml-rpc` cluster models).
 
+**Radeon AI PRO R9700 status** &middot; [UEFI to Ring 0 in QEMU works without a guest OS kernel](#amd-ring-0-boot-and-gpu-tests). The AMD boot image does not run a language model. The bare-metal inference results above are for the RTX 3090.
+
 [![Architecture](https://img.shields.io/badge/arch-x86--64%20NASM%20%2B%20SM86%20SASS-38bdf8?style=flat-square)](00-engine/)
 [![AMD & RPi Suite](https://img.shields.io/badge/variants-AMD%20RDNA4%20%C2%B7%20RPi%20%C2%B7%20Multi--Model-ef4444?style=flat-square)](variants/README.md)
 [![Boot](https://img.shields.io/badge/boot-UEFI%20Ring--0%20%7C%20Zero%20Linux-4ade80?style=flat-square)](00-engine/baremetal/)
@@ -34,10 +36,32 @@ Also check out [**`alesha-pro/weird-silicon`**](https://github.com/alesha-pro/we
 
 > **Contributions by Fabrizio Esposito ([@ginxy](https://github.com/ginxy))** on branch [`amd-rdna4-multi-variant`](https://github.com/ginxy/llm.asm/tree/amd-rdna4-multi-variant), extending upstream [`alesha-pro/llm.asm`](https://github.com/alesha-pro/llm.asm) with Navi 48 UEFI support and an AMD-first, Raspberry Pi–ready, multi-model deployment suite.
 
+### AMD Ring-0 boot and GPU tests
+
+**QEMU boots the AMD image directly from UEFI into the assembly shell.** After `ExitBootServices`, the guest uses its own CPU page tables, interrupt handlers and keyboard driver. There is no Linux or Windows kernel in the guest. QEMU itself runs on the host OS.
+
+| Test | Where the work runs | Verified result |
+| --- | --- | --- |
+| [UEFI boot and `selftest`](00-engine/baremetal/drivers/amd_rdna4/README.md#see-the-boot-screen-in-a-virtual-machine) | QEMU virtual CPU and VGA | Ring-0 shell, keyboard, reboot and shutdown passed. |
+| [QEMU with Windows HIP](00-engine/baremetal/drivers/amd_rdna4/README.md#test-the-r9700-from-qemu-on-windows) | The guest requests two tests. A Windows helper submits them to the physical R9700 through the AMD driver. | All 1,024 integers matched. Maximum RMSNorm error was 7.87e-8 across 1,024 floats. |
+| [QEMU `infer` command](00-engine/baremetal/drivers/amd_rdna4/README.md#test-hosted-model-inference) | The guest sends a fixed prompt to the active local model. The tested Windows llama.cpp server used Vulkan with some weights on the CPU. | Qwen4 and Nemotron Labs Cascade 3 both returned `42` for `17 + 25`. The host log identifies the active model. |
+| [Standalone R9700 test](00-engine/baremetal/drivers/amd_rdna4/README.md#physical-test-sequence) | The experimental EFI attempts to initialize the card and submit the two tests itself. | Simulated device tests passed. Physical cold boot and GPU execution remain unverified. |
+| Direct model inference on the R9700 from EFI | Would require native weight loading, inference and token generation | Not implemented. |
+
+Here, a **GPU kernel** is a small program such as RMSNorm that runs on the GPU. A successful GPU kernel test does not establish that a whole model can generate text.
+
+For the QEMU test, run `make -C 00-engine/baremetal TARGET=amd-rdna4 hip-iso`, launch [start-r9700-compute.cmd](00-engine/baremetal/start-r9700-compute.cmd) on Windows, then enter `preflight` and `compute`. If a local llama.cpp server is serving one model on port 18080, enter `infer` to check a real model response. No USB drive is required.
+
+To test the native driver, use the separate `build/r9700/EFI` folder on removable media. Even a successful native `compute` run verifies only those two GPU programs.
+
+#### Other AMD cards
+
+The QEMU shell uses virtual VGA and can boot without a Radeon. The current HIP test and experimental native compute driver target the **R9700**. The **RX 9070 series** has PCI discovery in the standard image. The **RX 7900 XT** is [RDNA 3, `gfx1100`, 20 GiB](https://rocm.docs.amd.com/en/latest/reference/gpu-specs.html). It needs different firmware and GPU code for native boot. For hosted inference try [Vulkan](variants/portable/README.md) with a model and context sized for the card, or the [Linux `gfx1100` engine](00-engine/kernels/gfx1100/README.md). The recorded Linux measurements are for the 7900 XTX. We have not tested the XT here.
+
 ### 1. AMD GPU Port & Multi-Variant Runtime
 - **AMD-Priority GPU Host ([`variants/portable/`](variants/portable/README.md)):** One-command Windows (`deploy.ps1`) and Linux (`deploy.sh`) deployment on **AMD GPUs — including RDNA 4 (`gfx1201`, Radeon AI PRO R9700), RDNA 3 (`gfx1100`), RDNA 2 (`gfx1032`), and CDNA** — alongside NVIDIA CUDA 13.5 and universal Vulkan, with automatic ROCm→Vulkan and CUDA→Vulkan fallback.
 - **Automated Hardware & GGUF Pipeline:** Includes live GPU/RAM probing ([`probe_gpu.py`](variants/portable/probe_gpu.py)), `<5 ms` binary GGUF header inspection ([`resolve_model.py`](variants/portable/resolve_model.py)), automatic PLE CPU offload (`-ot per_layer_token_embd=CPU --lazy-mode on`), MTP speculative decoding (`--spec-type draft-mtp --spec-draft-n-max 2`), automatic hybrid VRAM+RAM MoE sizing (`--n-cpu-moe` / `-fit on`), multi-arch ROCm 10 setup ([`setup-rocm.ps1`](variants/portable/setup-rocm.ps1)), custom local Vulkan `0da2b84` builder with Qwen4 top-k row Flash Attention ([`build-vulkan-qwen4.ps1`](variants/portable/build-vulkan-qwen4.ps1)), Windows logon autostart ([`install-windows-logon.ps1`](variants/portable/install-windows-logon.ps1)), and headless Linux `systemd` / Docker Compose appliance profiles ([`variants/appliance/`](variants/appliance/README.md)).
-- **[AMD Ring-0 UEFI boot](00-engine/baremetal/drivers/amd_rdna4/README.md)** boots the R9700 / RX 9070 target into the assembly console. Build with `make -C 00-engine/baremetal TARGET=amd-rdna4 iso`. The experimental image supports hardware discovery and framebuffer diagnostics. AMD Qwen4 on the R9700 still uses the hosted Vulkan or ROCm path. The [Linux KFD engine](00-engine/kernels/gfx1201/README.md) runs dense Qwen3 separately.
+- **AMD model inference** uses hosted Vulkan or ROCm for Qwen4. The [Linux KFD engine](00-engine/kernels/gfx1201/README.md) runs dense Qwen3 separately. For the standalone console, [build the AMD UEFI image](00-engine/baremetal/drivers/amd_rdna4/README.md).
 - **Portable Split-Pane Self-Evolving OS Shell ([`variants/os-shell/`](variants/os-shell/README.md)):** Zero-dependency Python 3 stdlib web OS bringing the `llm.asm` experience — left chat (`[THINK]`, `/effort`, `/theme`) + right pane (`F1` live `nvtop` GPU HUD + sparkline, `F2` 16-slot App Launcher, `F3` CSP-sandboxed live HTML5/Canvas hot-reload) and native agent tools (`inspect_os`, `set_theme`, `app_write`/`app_read`/`app_list`/`app_run`) — to any AMD/NVIDIA GPU or Raspberry Pi.
 
 ### 2. Raspberry Pi & Small-Device Deployments ([`variants/rpi-appliance/`](variants/rpi-appliance/README.md))

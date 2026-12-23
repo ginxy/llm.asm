@@ -1,4 +1,9 @@
 %include "efi_header.inc"
+%ifdef RDNA_HOST_HIP
+    %define RDNA_TEST_COMMANDS 1
+%elifdef RDNA_COMPUTE
+    %define RDNA_TEST_COMMANDS 1
+%endif
 %define EFI_ERROR 0x8000000000000000
 %define UC_BITS 0x18
 %define WC_BITS 0x80

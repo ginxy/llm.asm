@@ -25,7 +25,9 @@ RMS_OUT  equ 0x146000
 c_preflight: db 'preflight',0
 compute_ready: db 'R9700 preflight PASS. No GPU writes issued.',13,10,0
 c_compute: db 'compute',0
-compute_skip: db 'Compute unavailable. Requires a cold R9700 with full ReBAR.',13,10,0
+compute_skip: db 'Compute unavailable. Requires a cold R9700 with full ReBAR.',13,10
+              db 'QEMU virtual VGA cannot run the native driver.',13,10
+              db 'For a Windows HIP test use start-r9700-compute.cmd.',13,10,0
 compute_layout: db 'Compute stopped. Unsupported IP or memory layout.',13,10,0
 compute_busy: db 'Compute refused. GPU already in use or not ready.',13,10,0
 compute_once: db 'Compute already attempted. Power cycle required.',13,10,0
