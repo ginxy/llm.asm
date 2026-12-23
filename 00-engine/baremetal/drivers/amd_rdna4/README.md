@@ -6,11 +6,11 @@ There is no Linux or Windows kernel, KFD, NVIDIA GSP, model file or ROCm
 runtime in the image.
 
 The PCI table covers Radeon AI PRO R9700 (`1002:7551`) and RX 9070 series
-(`1002:7550`). **Experimental, tested with emulation only.** The current
-endpoint is the `m0>` shell. The driver does not start the PSP, SMU, MES,
-MEC or SDMA firmware, install GPUVM mappings, submit compute work or run
-Qwen. Those steps and native gfx1201 kernels remain necessary for parity
-with the NVIDIA inference OS.
+(`1002:7550`). The standard image ends at the `m0>` shell and leaves
+the GPU firmware and compute queues alone. A separate [experimental R9700
+image](#r9700-compute-experiment) adds a native first-dispatch test.
+**Physical cold boot and native GPU submission are unverified.** Neither
+image performs model inference.
 
 ## Build from 00-engine/baremetal
 
@@ -122,3 +122,86 @@ invalid table leaves the shell available.
 Register and format references include [AMD discovery.h](https://github.com/torvalds/linux/blob/master/drivers/gpu/drm/amd/include/discovery.h),
 [amdgpu discovery](https://github.com/torvalds/linux/blob/master/drivers/gpu/drm/amd/amdgpu/amdgpu_discovery.c)
 and [tinygrad's AMD discovery routine](https://github.com/tinygrad/tinygrad/blob/master/tinygrad/runtime/support/am/amdev.py).
+
+## R9700 compute experiment
+
+This optional build is for a dedicated, cold-booted 32 GiB Radeon AI PRO
+R9700. It expects GC 12.0.1, MMHUB 4.1.0, NBIF 6.3.1, MP0 and MP1 14.0.2,
+and SDMA 7.0.0 or 7.0.1. The version and register checks are conservative.
+Actual discovery records, firmware state and reserved VRAM on a specific
+board need physical validation. A mismatch stops the experiment.
+
+### Build locally
+
+From `00-engine/baremetal`, point `AMD_FW_DIR` at the uncompressed
+`amdgpu` directory of [linux-firmware at the pinned revision](https://gitlab.com/kernel-firmware/linux-firmware/-/tree/0a6871b19abf5d6e024b5d208b101ae53e7fa0de/amdgpu).
+The exact nine filenames and SHA-256 digests are in [firmware.py](firmware.py).
+It checks every digest before using the component offsets. The two SDMA
+images allow selection by the chip's discovery record. AMD firmware is
+excluded from Git and embedded only in the locally generated compute media.
+Keep the AMD firmware terms with any copies of the firmware.
+
+```sh
+make TARGET=amd-rdna4 compute AMD_FW_DIR=/path/to/linux-firmware/amdgpu
+make TARGET=amd-rdna4 compute-verify AMD_FW_DIR=/path/to/linux-firmware/amdgpu
+```
+
+The output files are `build/r9700/EFI/BOOT/BOOTX64.EFI`,
+`build/llm-asm-r9700-compute.iso` and `build/llm-asm-r9700-compute-usb.img`.
+The regular `make TARGET=amd-rdna4 verify` needs no AMD firmware.
+
+### Test boundaries
+
+- QEMU starts both media types, checks that the two commands decline to
+  run with standard VGA, and exercises the shell, USB keyboard and reset.
+- Unicorn runs the NASM control flow against synthetic discovery records,
+  MMIO and VRAM. The fixture checks firmware selection, page entries, queue
+  addresses, packets, results and error handling. It supplies the responses
+  and result vectors itself. It cannot establish hardware compatibility.
+- On Windows with NASM, AMD HIP 7 and COMGR 3, run
+  `python tests/rdna4_hip.py` from the same directory. It uses the installed
+  AMD driver on device 0, wraps the same NASM kernels in loadable code
+  objects and compares both outputs against CPU references. This tests the
+  GPU instructions independently of native device initialization.
+
+### Physical test sequence
+
+**The active command may hang the card or the machine, blank the display,
+or require a full power cycle.** Save work first and use a dedicated test
+system with COM1 capture if possible. Boot the compute EFI from removable
+media, starting from power off. Leave the host OS drives untouched.
+
+1. Run `selftest`, `gpu`, then `preflight`. The last command performs the
+   compute checks without writing GPU registers or allocating GPU memory.
+   Record the entire output, including any stage and detail fields.
+2. Only after `R9700 preflight PASS`, use `compute` to attempt one native
+   initialization. The command repeats the checks. It assumes exclusive use
+   of a 2 MiB VRAM range starting 256 MiB below the end of the card. It
+   checks GOP overlap, but cannot prove the absence of private firmware
+   allocations. It refuses an existing PSP ring or enabled VMID 0.
+3. The driver stages signed PSP and IP components, initializes the SMU,
+   sets up GPUVM and a single MEC queue, and rings BAR2 doorbell 3.
+   It uses local VRAM and polling. No host DMA buffers, interrupts, MES
+   scheduler, or model weights are configured. The expected successful
+   result is `R9700 compute PASS / 1024 integers + 1024 RMSNorm floats`.
+4. Save the serial log. Use `shutdown` and power cycle after the active
+   test. The driver leaves the queue configured and prevents another
+   attempt in that session. A timeout does not undo hardware changes.
+
+COM1 emits a G followed by eight hexadecimal digits before each active stage.
+Stages are hexadecimal. The detail field contains the last observed
+value on most failures.
+
+| Stage | Meaning |
+| --- | --- |
+| 400000 + hardware ID | Discovery check. Detail packs revision, minor, major from high to low byte. |
+| 500000 through 500004 | Apertures, existing PSP ring, MMVM, GCVM, PSP readiness |
+| 1 through 3 | Local page tables and MMHUB, PSP bootloader, PSP ring |
+| 060000 + type, 200000, 210000 | Load IP firmware, load TOC, autoload RLC |
+| 300000 + message | SMU handshake |
+| 4, 5, 6 | Graphics initialization, queue setup, completion fence |
+| 7 | CPU output comparison. A failure reports the first incorrect index. |
+
+The driver follows [tinygrad's AMD initialization sequence](https://github.com/tinygrad/tinygrad/blob/7fddbdc19be8cb303b821841280d72b9785f3961/tinygrad/runtime/support/am/ip.py)
+and [firmware parser](https://github.com/tinygrad/tinygrad/blob/7fddbdc19be8cb303b821841280d72b9785f3961/tinygrad/runtime/support/am/amdev.py).
+See [tinygrad-LICENSE](tinygrad-LICENSE). The runtime is entirely NASM.

@@ -101,3 +101,6 @@ gpu_probe:
     ret
 
 %include "drivers/amd_rdna4/discovery.inc"
+%ifdef RDNA_COMPUTE
+%include "drivers/amd_rdna4/compute.inc"
+%endif

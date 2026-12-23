@@ -88,7 +88,11 @@ k_xk_nodma: db `USB: no DMA memory for xHCI\r\n`,0
 k_xk_noctl: db `USB: no xHCI controller found\r\n`,0
 prompt: db `m0> `,0
 %ifdef GPU_TARGET_GFX1201
-help_msg: db `help memmap pci acpi pat selftest gpu net reboot shutdown\r\n`,0
+help_msg: db 'help memmap pci acpi pat selftest gpu net reboot shutdown'
+%ifdef RDNA_COMPUTE
+    db ' preflight compute'
+%endif
+    db 13,10,0
 %else
 help_msg: db `help memmap pci acpi pat payload selftest gpu net reboot shutdown\r\n`,0
 %endif

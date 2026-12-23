@@ -1,6 +1,6 @@
 # Bare-metal GPU OS and R610 firmware builders
 
-For the experimental [AMD Navi 48 Ring-0 console](drivers/amd_rdna4/README.md), run `make TARGET=amd-rdna4` here. The AMD image boots without model or GSP files. GPU inference on this target is still pending.
+For the experimental [AMD Navi 48 Ring-0 console](drivers/amd_rdna4/README.md), run `make TARGET=amd-rdna4` here. The AMD image boots without model or GSP files. The separate [R9700 compute experiment](drivers/amd_rdna4/README.md#r9700-compute-experiment) adds firmware and a two-kernel test. Native inference remains pending.
 
 The RTX 3090 path boots from UEFI, starts the signed GA10x GSP-RM firmware, creates Ampere compute and DMA channels, and submits SM86 kernels for Qwen3.5 and Qwen4 inference. `make qwen35-efi` builds `build/BOOTX64_QWEN35.EFI`. The root README records the hardware configurations, GGUF media commands and measured decode rates. [Hardware results and media instructions](../../README.md)
 

@@ -126,6 +126,15 @@ rdna_parse:
     jz .start
     mov r11d,8
 .start:
+%ifdef RDNA_COMPUTE
+    push rcx
+    lea rdi,[compute_ip]
+    xor eax,eax
+    mov ecx,256
+    rep stosq
+    pop rcx
+    mov [compute_stride],r11d
+%endif
     xor edi,edi                     ; GC instance 0 found
     mov qword [rdna_mp0_base],0
     mov qword [rdna_mp1_base],0
@@ -150,6 +159,24 @@ rdna_parse:
     je .base
     mov rax,[rsi+8]
 .base:
+%ifdef RDNA_COMPUTE
+    ; Remember instance zero records in the checked snapshot. A new probe
+    ; starts with an empty index. Duplicate hardware IDs are ambiguous.
+    movzx r8d,word [rsi]
+    cmp r8d,256
+    jae .unindexed
+    push rax
+    lea rax,[compute_ip]
+    cmp qword [rax+r8*8],0
+    jne .duplicate
+    mov [rax+r8*8],rsi
+    pop rax
+    jmp .unindexed
+.duplicate:
+    pop rax
+    jmp .bad
+.unindexed:
+%endif
     cmp word [rsi],11               ; GC_HWID
     jne .mp0
     cmp word [rsi+4],12             ; major 12, minor 0

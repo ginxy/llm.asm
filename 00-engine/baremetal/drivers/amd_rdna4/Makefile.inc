@@ -35,6 +35,27 @@ verify: media
 	$(PYTHON) tests/rdna4_boot.py --iso "$(ISO_OUT)" --capture
 
 clean:
-	rm -rf build/amd-rdna4
+	rm -rf build/amd-rdna4 build/r9700
+	rm -f build/rdna4.bin $(COMPUTE_ISO) $(COMPUTE_USB)
 	rm -f build/rdna4-boot.png build/rdna4-test.png build/rdna4-test.log
 	rm -f build/amd-rdna4.flags build/rdna4-qemu.log build/llm-asm-amd-rdna4.iso build/llm-asm-amd-rdna4-usb.img
+
+# Deliberately separate from all, media and verify. Revalidate local firmware
+# on every build, including after changing AMD_FW_DIR.
+.PHONY: compute compute-verify
+COMPUTE_EFI := build/r9700/EFI/BOOT/BOOTX64.EFI
+COMPUTE_ISO := build/llm-asm-r9700-compute.iso
+COMPUTE_USB := build/llm-asm-r9700-compute-usb.img
+
+compute:
+	@test -n "$(AMD_FW_DIR)" || { echo "Set AMD_FW_DIR to the pinned amdgpu firmware directory"; exit 1; }
+	mkdir -p $(dir $(COMPUTE_EFI))
+	$(PYTHON) drivers/amd_rdna4/firmware.py "$(AMD_FW_DIR)" build/rdna4.bin
+	nasm -Wall -Werror -w-reloc-abs-dword -w-reloc-abs-qword $(TARGET_DEFINES) $(NASMFLAGS) -DRDNA_COMPUTE -f bin loader.asm -o $(COMPUTE_EFI)
+	$(PYTHON) $(RDNA_MEDIA) $(COMPUTE_EFI) "$(COMPUTE_ISO)" --iso
+	$(PYTHON) $(RDNA_MEDIA) $(COMPUTE_EFI) "$(COMPUTE_USB)"
+
+compute-verify: compute
+	$(PYTHON) tests/rdna4_compute.py
+	$(PYTHON) tests/rdna4_boot.py --disk "$(COMPUTE_USB)" --compute
+	$(PYTHON) tests/rdna4_boot.py --iso "$(COMPUTE_ISO)" --compute --capture

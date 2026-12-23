@@ -14,6 +14,7 @@ media = parser.add_mutually_exclusive_group()
 media.add_argument("--disk", type=Path)
 media.add_argument("--iso", type=Path)
 media.add_argument("--vga-fixture", action="store_true")
+parser.add_argument("--compute", action="store_true", help="Check the no-GPU compute guard")
 mode = parser.add_mutually_exclusive_group()
 mode.add_argument("--capture", action="store_true",
                   help="Test via emulated USB only and capture boot and self-test screenshots")
@@ -122,6 +123,11 @@ with tempfile.TemporaryDirectory() as tmp:
                 capture("rdna4-boot.png")
             type_line("help")
             wait_for(b"m0> help\r\nhelp memmap pci acpi pat selftest gpu net reboot shutdown")
+            if options.compute:
+                for command in ("preflight", "compute"):
+                    offset = log.stat().st_size
+                    type_line(command)
+                    wait_for(b"Compute unavailable. Requires a cold R9700 with full ReBAR.", offset)
             type_line("selftest")
             wait_for(b"Ring-0 selftest PASS")
             wait_for(b"CS=0000000000000008")
