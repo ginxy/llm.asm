@@ -14,7 +14,7 @@ Boots straight onto an RTX 3090 from UEFI with **zero Linux, zero CUDA, zero NVI
 [![AMD & RPi Suite](https://img.shields.io/badge/variants-AMD%20RDNA4%20%C2%B7%20RPi%20%C2%B7%20Multi--Model-ef4444?style=flat-square)](variants/README.md)
 [![Boot](https://img.shields.io/badge/boot-UEFI%20Ring--0%20%7C%20Zero%20Linux-4ade80?style=flat-square)](00-engine/baremetal/)
 [![Dependencies](https://img.shields.io/badge/runtime%20deps-0%20libc%20%C2%B7%200%20CUDA%20%C2%B7%200%20Linux-22d3ee?style=flat-square)](CONTRIBUTING.md)
-[![License: MIT](https://img.shields.io/badge/license-MIT-f59e0b?style=flat-square)](LICENSE)
+[![License: PolyForm Noncommercial 1.0.0](https://img.shields.io/badge/license-PolyForm%20Noncommercial%201.0.0-f59e0b?style=flat-square)](LICENSE)
 [![GitHub stars](https://img.shields.io/github/stars/alesha-pro/llm.asm?style=flat-square&color=a78bfa)](https://github.com/alesha-pro/llm.asm/stargazers)
 [![X / Twitter](https://img.shields.io/badge/X-@superalesha-000000?style=flat-square&logo=x&logoColor=white)](https://x.com/superalesha)
 [![Sister Repo: weird-silicon](https://img.shields.io/badge/sister%20repo-weird--silicon-ec4899?style=flat-square)](https://github.com/alesha-pro/weird-silicon)
@@ -383,7 +383,7 @@ We keep `main` strictly focused on zero-bloat x86-64 assembly, hand-assembled GP
 
 **Fork Contributions:** The AMD GPU port (`gfx1201` RDNA 4 / Vulkan / ROCm 10), Raspberry Pi Thin-OS & `ggml-rpc` cluster deployments, Portable Split-Pane OS Shell, headless Linux/Docker appliance, and expanded December 2026 multi-model catalog in this branch are authored by **Fabrizio Esposito ([@ginxy](https://github.com/ginxy))**, built on top of upstream [`alesha-pro/llm.asm`](https://github.com/alesha-pro/llm.asm).
 
-**License:** [MIT](LICENSE)
+**License:** [PolyForm Noncommercial License 1.0.0](LICENSE) *(fork contributions by [@ginxy](https://github.com/ginxy)); upstream [`alesha-pro/llm.asm`](https://github.com/alesha-pro/llm.asm) portions under [MIT](LICENSE-UPSTREAM-MIT)*
 
 ---
 
